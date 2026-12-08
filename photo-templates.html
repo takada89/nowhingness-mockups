@@ -1446,6 +1446,84 @@
         return Q.map(p => ({ x: Math.max(0, Math.min(1, p.x / w)), y: Math.max(0, Math.min(1, p.y / h)) }));
       }
 
+      // A blank screen is smooth inside. Walk outward from well inside the screen to the
+      // first edge on each side: that is the screen's own edge, even when the side was laid
+      // on another phone's edge or a camera bump further out (sides can be slanted wrongly,
+      // so every sample finds its own point and a line is fitted through them).
+      function trimBusySides(cornersNorm, img, isLineQuad) {
+        if (!isLineQuad) return cornersNorm;
+        const { w, h, lum } = getDetailMap(img);
+        const P = cornersNorm.map(c => ({ x: c.x * w, y: c.y * h }));
+        const cx = (P[0].x + P[1].x + P[2].x + P[3].x) / 4, cy = (P[0].y + P[1].y + P[2].y + P[3].y) / 4;
+        const Lm = (x, y) => { const xi = Math.round(x), yi = Math.round(y); return (xi < 1 || yi < 1 || xi >= w - 1 || yi >= h - 1) ? NaN : (lum[yi * w + xi] * 2 + lum[yi * w + xi - 1] + lum[yi * w + xi + 1] + lum[(yi - 1) * w + xi] + lum[(yi + 1) * w + xi]) / 6; };
+        const bil = (s, t) => ({ x: (1 - s) * (1 - t) * P[0].x + s * (1 - t) * P[1].x + s * t * P[2].x + (1 - s) * t * P[3].x, y: (1 - s) * (1 - t) * P[0].y + s * (1 - t) * P[1].y + s * t * P[2].y + (1 - s) * t * P[3].y });
+        // noise level in the middle of the screen; give up on busy pictures
+        const gs = [];
+        for (let u = 3; u <= 7; u++) for (let v = 3; v <= 7; v++) { const p = bil(u / 10, v / 10), a = Lm(p.x - 1, p.y), b = Lm(p.x + 1, p.y), c = Lm(p.x, p.y - 1), d = Lm(p.x, p.y + 1); if (a === a && c === c) gs.push(Math.hypot(b - a, d - c)); }
+        gs.sort((a, b) => a - b); const noise = gs.length ? gs[Math.floor(gs.length / 2)] : 0;
+        if (noise > 3 || gs[Math.floor(gs.length * 0.9)] > 8) return cornersNorm;
+        const thr = Math.max(2.5, noise * 3);
+        const lines = [], changed = [];
+        for (let e = 0; e < 4; e++) {
+          const A = P[e], B = P[(e + 1) % 4], O = P[(e + 2) % 4], dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy) || 1;
+          let nx = -dy / L, ny = dx / L; if ((cx - (A.x + B.x) / 2) * nx + (cy - (A.y + B.y) / 2) * ny < 0) { nx = -nx; ny = -ny; }
+          const depth = Math.abs((O.x - A.x) * nx + (O.y - A.y) * ny), dIn = Math.round(depth * 0.3);
+          const pts = [];
+          for (let k = 0; k < 48; k++) {
+            const t = 0.1 + 0.8 * k / 47, bx = A.x + dx * t, by = A.y + dy * t;
+            let prev = null;
+            for (let d = dIn; d >= -3; d--) {
+              const a = Lm(bx + nx * (d + 1.5), by + ny * (d + 1.5)), b = Lm(bx + nx * (d - 1.5), by + ny * (d - 1.5));
+              if (!(a === a && b === b)) break;
+              const g = Math.abs(a - b);
+              if (g >= thr) { // climb to the local peak
+                let dd = d, gg = g;
+                for (let q = d - 1; q >= Math.max(-3, d - 3); q--) { const a2 = Lm(bx + nx * (q + 1.5), by + ny * (q + 1.5)), b2 = Lm(bx + nx * (q - 1.5), by + ny * (q - 1.5)); const g2 = Math.abs(a2 - b2); if (g2 > gg) { gg = g2; dd = q; } else break; }
+                pts.push({ x: bx + nx * dd, y: by + ny * dd, d: dd }); break;
+              }
+            }
+          }
+          const keep = lineFromPoints(A, B);
+          if (pts.length < 16) { lines.push(keep); changed.push(false); continue; }
+          // robust line through the points
+          let best = null, bestN = 0;
+          for (let i = 0; i < pts.length; i++) for (let j = i + 4; j < pts.length; j += 3) {
+            const Lc = lineFromPoints(pts[i], pts[j]); let n = 0;
+            for (const p of pts) if (Math.abs(Lc.a * p.x + Lc.b * p.y + Lc.c) <= 2) n++;
+            if (n > bestN) { bestN = n; best = Lc; }
+          }
+          if (!best || bestN < pts.length * 0.5 || bestN < 14) { lines.push(keep); changed.push(false); continue; }
+          const inl = pts.filter(p => Math.abs(best.a * p.x + best.b * p.y + best.c) <= 2);
+          const fit = fitLineTLS(inl);
+          const meanD = inl.reduce((s, p) => s + p.d, 0) / inl.length, maxD = Math.max(...inl.map(p => p.d));
+          // only move a side inward, and only when that clearly changes it
+          if (maxD < 4 || meanD < 1.5) { lines.push(keep); changed.push(false); continue; }
+          // move only when the strip between the new line and the old side holds blobs
+          // (camera rings, another phone's parts): edges there that are NOT parallel to the side.
+          // A plain rim or bezel line between them is parallel and keeps the side where it is.
+          let strong = 0, cross = 0;
+          for (let k = 0; k < 40; k++) {
+            const t = 0.08 + 0.84 * k / 39, bx = A.x + dx * t, by = A.y + dy * t;
+            const dFit = -(fit.a * bx + fit.b * by + fit.c) / (fit.a * nx + fit.b * ny);
+            for (let d = Math.max(0, dFit - 3); d >= 2; d -= 1) {
+              const x = bx + nx * d, y = by + ny * d;
+              const gx = Lm(x + 1.5, y) - Lm(x - 1.5, y), gy = Lm(x, y + 1.5) - Lm(x, y - 1.5);
+              if (!(gx === gx && gy === gy)) continue;
+              const m = Math.hypot(gx, gy); if (m < thr * 1.5) continue;
+              strong++;
+              if (Math.abs(gx * nx + gy * ny) / m < 0.75) cross++;
+            }
+          }
+          if (cross < 25 || cross < strong * 0.3) { lines.push(keep); changed.push(false); continue; }
+          lines.push(fit); changed.push(true);
+        }
+        if (!changed.some(Boolean)) return cornersNorm;
+        const Q = [intersectLines(lines[3], lines[0]), intersectLines(lines[0], lines[1]), intersectLines(lines[1], lines[2]), intersectLines(lines[2], lines[3])];
+        if (Q.some(p => !p) || !quadAnglesValid(Q, 30, 150)) return cornersNorm;
+        if (polyAreaPts(Q) < polyAreaPts(P) * 0.6) return cornersNorm;
+        return Q.map(p => ({ x: Math.max(0, Math.min(1, p.x / w)), y: Math.max(0, Math.min(1, p.y / h)) }));
+      }
+
       // Finds every screen-like quad in the photo (cached per image). Works on
       // phones lying flat, at angles, in hands: tries dark/bright masks at several
       // levels and fills holes so icons, photos or fingers inside a screen don't break it.
@@ -1904,6 +1982,7 @@
           const grown = growToBezel(refined.corners, img);
           if (grown !== refined.corners) refined.corners = refineQuadToScreen(grown, img, false, true).corners;
           refined.corners = maybeShrinkToScreenLine(refined.corners, img);
+          refined.corners = trimBusySides(refined.corners, img, item.lineQuad);
           return { corners: refined.corners, estimatedRadius: refined.estimatedRadius, snappedEdges: refined.snappedEdges, score: item.score };
         });
       }
@@ -1941,14 +2020,14 @@
         for (const c of pickScreens(list.filter(c => c.score >= minScore), w, h, blur)) {
           const m = match(c.quad); if (m.d > diag * tolK) continue;
           const sc = m.d / diag - c.score * 0.08;
-          if (!pick || sc < pick.sc) pick = { sc, q: m.q };
+          if (!pick || sc < pick.sc) pick = { sc, q: m.q, lq: c.lineQuad };
         }
         if (!pick) return null;
         const q = pick.q;
         const r = refineQuadToScreen(q.map(p => ({ x: p.x / w, y: p.y / h })), img, false, true);
         const grown = growToBezel(r.corners, img);
         if (grown !== r.corners) r.corners = refineQuadToScreen(grown, img, false, true).corners;
-        r.corners = maybeShrinkToScreenLine(r.corners, img);
+        r.corners = trimBusySides(maybeShrinkToScreenLine(r.corners, img), img, pick.lq);
         return { ...r, snappedEdges: 4, fromDetect: true };
       }
       function lineSnap(cornersNorm, img) {
