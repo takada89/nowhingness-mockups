@@ -1380,6 +1380,72 @@
         return Q.map(p => ({ x: Math.max(0, Math.min(1, p.x / w)), y: Math.max(0, Math.min(1, p.y / h)) }));
       }
 
+      // Clay renders and light phones: the outline found is often the whole phone, and the
+      // screen is a faint line just inside it. Look inward from each side for that line
+      // (averaged along the side, so even a 5-level groove shows) and move the side onto it.
+      let cachedDetailMap = { imgRef: null };
+      function getDetailMap(img) {
+        if (cachedDetailMap.imgRef === img) return cachedDetailMap;
+        const srcW = img.naturalWidth || img.width, srcH = img.naturalHeight || img.height;
+        const scale = Math.min(1, 1600 / Math.max(srcW, srcH));
+        const w = Math.round(srcW * scale), h = Math.round(srcH * scale);
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        const ctx = cv.getContext('2d', { willReadFrequently: true }); ctx.drawImage(img, 0, 0, w, h);
+        const d = ctx.getImageData(0, 0, w, h).data, lum = new Float32Array(w * h);
+        for (let i = 0; i < w * h; i++) lum[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+        cachedDetailMap = { imgRef: img, w, h, lum };
+        return cachedDetailMap;
+      }
+      // Only when the band around the quad isn't the dark glass border of a screen.
+      function maybeShrinkToScreenLine(cornersNorm, img) {
+        const { w, h, blur } = findQuadCandidates(img);
+        const q = cornersNorm.map(c => ({ x: c.x * w, y: c.y * h }));
+        return ringInfo(q, blur, w, h).dark ? cornersNorm : shrinkToInnerLine(cornersNorm, img);
+      }
+      function shrinkToInnerLine(cornersNorm, img) {
+        const { w, h, lum } = getDetailMap(img);
+        const P = cornersNorm.map(c => ({ x: c.x * w, y: c.y * h }));
+        const L = (x, y) => { const xi = Math.round(x), yi = Math.round(y); return (xi < 0 || yi < 0 || xi >= w || yi >= h) ? NaN : lum[yi * w + xi]; };
+        const cx = (P[0].x + P[1].x + P[2].x + P[3].x) / 4, cy = (P[0].y + P[1].y + P[2].y + P[3].y) / 4;
+        const insets = [], sides = [];
+        for (let e = 0; e < 4; e++) {
+          const A = P[e], B = P[(e + 1) % 4], O = P[(e + 2) % 4], dx = B.x - A.x, dy = B.y - A.y, len = Math.hypot(dx, dy) || 1;
+          let nx = -dy / len, ny = dx / len;
+          if ((cx - (A.x + B.x) / 2) * nx + (cy - (A.y + B.y) / 2) * ny < 0) { nx = -nx; ny = -ny; } // inward
+          const depth = Math.abs((O.x - A.x) * nx + (O.y - A.y) * ny);
+          const lo = -Math.round(Math.max(3, depth * 0.01)), maxD = Math.round(Math.max(8, depth * 0.09));
+          const g = [];
+          for (let d = lo; d <= maxD; d++) {
+            let s = 0, n = 0;
+            for (let k = 0; k < 48; k++) {
+              const t = 0.18 + 0.64 * k / 47, x = A.x + dx * t + nx * d, y = A.y + dy * t + ny * d;
+              const a = L(x - nx, y - ny), b = L(x + nx, y + ny); if (a === a && b === b) { s += Math.abs(b - a); n++; }
+            }
+            g.push(n ? s / n : 0);
+          }
+          // outer edge = strongest response near the start; screen line = innermost clear peak after it
+          let pO = 0; for (let i = 0; i < Math.min(g.length, (-lo) * 2 + 4); i++) if (g[i] > g[pO]) pO = i;
+          const tail = g.slice(pO + 3).slice().sort((a, b) => a - b), base = tail.length ? tail[Math.floor(tail.length * 0.5)] : 0;
+          let pick = -1;
+          for (let i = g.length - 2; i > pO + 2; i--) {
+            if (g[i] >= g[i - 1] && g[i] >= g[i + 1] && g[i] >= Math.max(1.2, base * 2.5) && g[i] >= g[pO] * 0.12) { pick = i; break; }
+          }
+          sides.push({ A, B, nx, ny });
+          insets.push(pick < 0 ? null : pick + lo);
+        }
+        const found = insets.filter(v => v !== null && v > 1);
+        if (found.length < 3) return cornersNorm;
+        const sorted = found.slice().sort((a, b) => a - b), med = sorted[Math.floor(sorted.length / 2)];
+        if (sorted[sorted.length - 1] > Math.max(10, sorted[0] * 7)) return cornersNorm;
+        const lines = sides.map((s, e) => {
+          const d = insets[e] !== null && insets[e] > 1 ? insets[e] : med;
+          return lineFromPoints({ x: s.A.x + s.nx * d, y: s.A.y + s.ny * d }, { x: s.B.x + s.nx * d, y: s.B.y + s.ny * d });
+        });
+        const Q = [intersectLines(lines[3], lines[0]), intersectLines(lines[0], lines[1]), intersectLines(lines[1], lines[2]), intersectLines(lines[2], lines[3])];
+        if (Q.some(p => !p)) return cornersNorm;
+        return Q.map(p => ({ x: Math.max(0, Math.min(1, p.x / w)), y: Math.max(0, Math.min(1, p.y / h)) }));
+      }
+
       // Finds every screen-like quad in the photo (cached per image). Works on
       // phones lying flat, at angles, in hands: tries dark/bright masks at several
       // levels and fills holes so icons, photos or fingers inside a screen don't break it.
@@ -1576,7 +1642,8 @@
           extractFromMask(m);
         }
         // Dark and bright regions at several levels, holes filled
-        const levels = new Set([otsu, Math.round(Math.max(28, Math.min(62, meanGray * 0.62))), 40, 70, 110, 160, Math.round(Math.min(238, Math.max(185, meanGray + 52)))]);
+        const pct = (p) => { let acc = 0; for (let t = 0; t < 256; t++) { acc += lumHist[t]; if (acc >= size * p) return t; } return 255; };
+        const levels = new Set([pct(0.5), pct(0.65), pct(0.8), pct(0.9), otsu, Math.round(Math.max(28, Math.min(62, meanGray * 0.62))), 40, 70, 110, 160, Math.round(Math.min(238, Math.max(185, meanGray + 52)))]);
         for (const t of levels) {
           const lo = new Uint8Array(size), hi = new Uint8Array(size);
           for (let i = 0; i < size; i++) { if (blur[i] < t) lo[i] = 1; else hi[i] = 1; }
@@ -1700,6 +1767,7 @@
           const refined = refineQuadToScreen(item.quad.map(p => ({ x: p.x / w, y: p.y / h })), img, !clean, clean);
           const grown = growToBezel(refined.corners, img);
           if (grown !== refined.corners) refined.corners = refineQuadToScreen(grown, img, false, true).corners;
+          refined.corners = maybeShrinkToScreenLine(refined.corners, img);
           return { corners: refined.corners, estimatedRadius: refined.estimatedRadius, snappedEdges: refined.snappedEdges, score: item.score };
         });
       }
@@ -1710,10 +1778,16 @@
         const fromCand = snapToCandidate(cornersNorm, img, 0.22);
         if (fromCand) return fromCand;
         const r = lineSnap(cornersNorm, img);
+        // a rougher outline (light phone, clay render) wins if it sits closer to the pins
+        const loose = snapToCandidate(cornersNorm, img, 0.12, 0.8);
+        if (loose) {
+          const dist = q => q.reduce((a, p, i) => a + Math.hypot(p.x - cornersNorm[i].x, p.y - cornersNorm[i].y), 0);
+          if (r.snappedEdges < 2 || dist(loose.corners) < dist(r.corners)) return loose;
+        }
         if (r.snappedEdges >= 2) { const again = snapToCandidate(r.corners, img, 0.1); if (again) return again; }
         return r;
       }
-      function snapToCandidate(cornersNorm, img, tolK) {
+      function snapToCandidate(cornersNorm, img, tolK, minScore = 0.92) {
         const { list, w, h, blur } = findQuadCandidates(img);
         const U = cornersNorm.map(c => ({ x: c.x * w, y: c.y * h }));
         const diag = Math.max(Math.hypot(U[2].x - U[0].x, U[2].y - U[0].y), Math.hypot(U[3].x - U[1].x, U[3].y - U[1].y));
@@ -1728,7 +1802,7 @@
         };
         let pick = null;
         // same choice as Find screens: one quad per screen, the display rather than the body
-        for (const c of pickScreens(list.filter(c => c.score >= 0.92), w, h, blur)) {
+        for (const c of pickScreens(list.filter(c => c.score >= minScore), w, h, blur)) {
           const m = match(c.quad); if (m.d > diag * tolK) continue;
           const sc = m.d / diag - c.score * 0.08;
           if (!pick || sc < pick.sc) pick = { sc, q: m.q };
@@ -1738,6 +1812,7 @@
         const r = refineQuadToScreen(q.map(p => ({ x: p.x / w, y: p.y / h })), img, false, true);
         const grown = growToBezel(r.corners, img);
         if (grown !== r.corners) r.corners = refineQuadToScreen(grown, img, false, true).corners;
+        r.corners = maybeShrinkToScreenLine(r.corners, img);
         return { ...r, snappedEdges: 4, fromDetect: true };
       }
       function lineSnap(cornersNorm, img) {
@@ -1745,6 +1820,7 @@
         if (r.snappedEdges >= 2) {
           const grown = growToBezel(r.corners, img);
           if (grown !== r.corners) r.corners = refineQuadToScreen(grown, img, false, true).corners;
+          r.corners = maybeShrinkToScreenLine(r.corners, img);
         }
         return r;
       }

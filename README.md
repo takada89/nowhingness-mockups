@@ -30,6 +30,7 @@ A mockup maker that runs in your phone's browser. Pick a piece from your gallery
 - **Find screens** now works on phones lying flat on a table, at steep angles, sideways, and on tablets. It puts the art on the lit display, not on the black border or the phone body, and it covers status bars and app headers too.
 - Portrait art goes along the phone's long side, even when the phone lies sideways in the photo.
 - **Snap to edges:** drag the pink corners roughly onto the screen corners and tap it. It first looks for a found screen near the corners (and keeps your corner order), otherwise it fits to the straight edges nearby. A thumb over the edge is fine; a hand covering a whole side is not, so place those corners by hand.
+- Clay (all-white) renders and light phones: it finds the phone outline, then the faint screen line just inside it, so the art sits on the screen (Version 26).
 - A switched-off black screen on a black table can still be missed. Place the corners by hand, then tap Snap to edges.
 
 ## Putting it on your Android phone
