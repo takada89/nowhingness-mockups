@@ -18,6 +18,13 @@ A mockup maker that runs in your phone's browser. Pick a piece from your gallery
 - **Suggestions from your picture:** when you pick art, the app reads its colours, brightness, glitch bands or streaks, mirror symmetry and amount of detail. From that it suggests titles you can tap, picks the style, and chooses hashtags that match (for example #pixelsorting for glitch bands, or #monochrome for black and white). It can't recognise objects or faces, only colour and texture.
 - **People and objects:** a free object detector (Google MediaPipe, runs on your phone) spots people and some objects. Photos of people, places or nature get photo-style titles, captions and hashtags. The **Subject** choice (Auto, Art, People, Place, Nature) corrects it when it guesses wrong. It can't read text or recognise who someone is. It needs the hosted site, because opened as a local file it uses colours only.
 
+## Layout (Version 24)
+
+- The preview stays at the top while you scroll. Tap ⤢ to make it bigger.
+- Four tabs under the preview: **Scene** (scenes, size, look), **Brand** (signature, carousel), **Caption**, **Batch**. The app remembers your last tab.
+- Scenes show as a grid of small previews with your own art.
+- In Caption, the title and ✦ AI titles come first.
+
 ## Putting it on your Android phone
 
 **Option A (recommended): free web link, installed like an app.**

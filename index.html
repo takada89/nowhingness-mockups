@@ -83,6 +83,23 @@ textarea{width:100%;min-height:170px;background:var(--chip);border:0;border-radi
 .busy{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.5);z-index:15;font-weight:600}
 .busy.show{display:flex}
 .busy-box{white-space:pre-line;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;padding:0 24px}
+.tabs{display:flex;gap:6px;margin:8px 0 2px;background:var(--panel);border-radius:14px;padding:4px}
+.tabs button{flex:1;border:0;background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:600;padding:11px 4px;border-radius:10px}
+.tabs button[aria-selected="true"]{background:var(--chip-on);color:#111}
+section[data-tab]{display:none}
+section[data-tab].on{display:block}
+.expand{position:absolute;right:8px;bottom:8px;width:40px;height:40px;border-radius:12px;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:18px;z-index:2}
+#sceneChips.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;overflow:visible;margin:0;padding:0}
+#sceneChips.grid .chip{display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:5px 5px 7px;border-radius:12px;white-space:normal;font-size:12.5px;line-height:1.2;text-align:center;min-width:0}
+#sceneChips.grid .chip canvas{width:100%;height:auto;border-radius:8px;background:#0a0a0c;display:block;aspect-ratio:var(--ar,4/5)}
+#sceneChips.grid .chip span{overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+@media (max-width:899px){
+  .stage{position:sticky;top:0;z-index:4;background:var(--bg);padding-top:6px;padding-bottom:4px;box-shadow:0 8px 14px -10px rgba(0,0,0,.8)}
+  #preview{max-height:38vh}
+  .stage.big #preview{max-height:68vh}
+  .preview-wrap{min-height:140px}
+}
+@media (min-width:900px){ .expand{display:none} }
 @media (min-width:900px){
   main{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:8px;max-width:1300px;margin:0 auto}
   .controls,.stage{min-width:0}
@@ -103,27 +120,29 @@ textarea{width:100%;min-height:170px;background:var(--chip);border:0;border-radi
 <div class="stage">
   <div class="preview-wrap">
     <canvas id="preview" width="540" height="675"></canvas>
+    <button class="expand" id="expand" aria-label="Bigger preview">⤢</button>
     <div class="empty" id="empty">
       <div>Pick a piece from your gallery to see it in a scene.</div>
       <button class="btn primary" id="pickBtn" style="flex:0;padding:14px 28px">Pick art</button>
     </div>
   </div>
   <p class="hint" id="dragHint" hidden>Drag the picture to choose which part fills the screen.</p>
+  <nav class="tabs" role="tablist" id="tabs"><button data-t="scene">Scene</button><button data-t="brand">Brand</button><button data-t="caption">Caption</button><button data-t="batch">Batch</button></nav>
 </div>
 <div class="controls">
-  <section>
+  <section data-tab="scene">
     <h2>Scene</h2>
     <div class="chips" id="sceneChips"></div>
     <div class="btnrow"><button class="chip" id="openTemplates">📷 Make a scene from your own photo</button></div>
     <p class="hint" style="margin-top:6px">Opens Photo templates: upload a photo of your phone, laptop or wall, it finds the screens, and templates you save there show up here as 📷 scenes.</p>
   </section>
-  <section>
+  <section data-tab="scene">
     <h2>Size</h2>
     <div class="chips" id="formatChips"></div>
     <div class="row" style="margin-top:10px"><label>Save quality</label><div class="chips" id="qualityChips"></div></div>
     <p class="hint" id="qualityHint"></p>
   </section>
-  <section>
+  <section data-tab="scene">
     <h2>Look</h2>
     <div class="panel">
       <div class="row"><label>Art size</label><input type="range" id="artSize" min="0.7" max="1.25" step="0.01"></div>
@@ -139,7 +158,7 @@ textarea{width:100%;min-height:170px;background:var(--chip);border:0;border-radi
       <div class="row" data-for="gallery"><label>Title on label</label><input type="text" id="title" placeholder="Untitled" maxlength="40"></div>
     </div>
   </section>
-  <section>
+  <section data-tab="brand">
     <h2>Branding</h2>
     <div class="panel">
       <div class="row"><label>Signature</label><label class="switch"><input type="checkbox" id="sig"><span></span></label></div>
@@ -148,7 +167,7 @@ textarea{width:100%;min-height:170px;background:var(--chip);border:0;border-radi
       <div class="row"><label>Position</label><div class="chips" id="sigPosChips"></div></div>
     </div>
   </section>
-  <section>
+  <section data-tab="brand">
     <h2>Carousel set</h2>
     <div class="panel" style="padding:12px 14px">
       <div class="hint">Three slides in the chosen size: the full piece, a close-up detail, and the scene above. Tap the small picture to choose where the close-up is.</div>
@@ -161,12 +180,10 @@ textarea{width:100%;min-height:170px;background:var(--chip);border:0;border-radi
       </div>
     </div>
   </section>
-  <section>
+  <section data-tab="caption">
     <h2>Caption &amp; hashtags</h2>
     <div class="panel" style="padding:4px 14px 12px">
       <div class="row"><label>Post for</label><div class="chips" id="capPlatChips"></div></div>
-      <div class="hint" id="lookLine" style="margin-top:10px">Pick your art and I'll suggest titles and hashtags from its colours and texture.</div>
-      <div class="row"><label>Subject</label><div class="chips" id="subjectChips"></div></div>
       <div class="row"><label>Title</label><input type="text" id="capTitle" placeholder="Untitled" maxlength="60"></div>
       <div id="titleSugWrap" hidden><div class="chips" id="titleSug" style="margin:6px 0;flex-wrap:wrap;padding:0"></div>
         <div class="btnrow" style="margin-top:0"><button class="chip" id="aiTitles" aria-pressed="true">✦ AI titles (Gemini)</button><button class="chip" id="titleMore">More title ideas</button><button class="chip" id="aiKeyToggle">🔑 Change Gemini key</button></div>
@@ -175,6 +192,8 @@ textarea{width:100%;min-height:170px;background:var(--chip);border:0;border-radi
           <div class="row"><input type="text" id="aiKey" placeholder="Paste your Gemini API key" autocomplete="off" style="width:100%"></div>
           <div class="btnrow"><button class="chip" id="aiKeySave" aria-pressed="true">Save key and get titles</button><button class="chip" id="aiKeyForget">Forget key</button></div>
         </div></div>
+      <div class="hint" id="lookLine" style="margin-top:10px">Pick your art and I'll suggest titles and hashtags from its colours and texture.</div>
+      <div class="row"><label>Subject</label><div class="chips" id="subjectChips"></div></div>
       <div class="row"><label>Style</label><div class="chips" id="capStyleChips"></div></div>
       <div class="row"><label>Made with</label><div class="chips" id="capAppChips"></div></div>
       <div class="row"><label>Mood (optional)</label><input type="text" id="capMood" placeholder="e.g. late night signal noise" maxlength="80"></div>
@@ -193,7 +212,7 @@ textarea{width:100%;min-height:170px;background:var(--chip);border:0;border-radi
       </details>
     </div>
   </section>
-  <section>
+  <section data-tab="batch">
     <h2>Batch: several pieces at once</h2>
     <div class="panel" style="padding:12px 14px">
       <div class="hint" style="margin-top:0">Pick several pieces. Each one gets the carousel (full piece, an automatic close-up, and the scene you chose above), a title and a caption, using all your current settings.</div>
@@ -201,7 +220,7 @@ textarea{width:100%;min-height:170px;background:var(--chip);border:0;border-radi
       <button class="btn primary" id="batchBtn" style="width:100%;margin-top:8px">Pick pieces for batch</button>
     </div>
   </section>
-  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 23</span></p></section>
+  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 24</span></p></section>
 </div>
 </main>
 
@@ -1069,8 +1088,24 @@ function render(canvas,scene,fmt,maxPx){
 
 const $=id=>document.getElementById(id);
 let raf=0;
+/* small live previews of every scene with your art, drawn a few at a time so the page stays smooth */
+let thumbKey='', thumbJob=0;
+function sceneThumbs(force){
+  const el=$('sceneChips'); if(!el) return;
+  const F=FORMATS[state.format]; el.style.setProperty('--ar',F.w+'/'+F.h);
+  const key=(ART?ART.name+ART.w+'x'+ART.h:'none')+'|'+state.format+'|'+state.artSize+'|'+state.wall+'|'+state.frame+'|'+state.garment+'|'+SCENES.length+'|'+state.sig+state.sigStyle;
+  if(!force && key===thumbKey) return; thumbKey=key;
+  const job=++thumbJob, tiles=[...el.querySelectorAll('.chip')];
+  if(!ART){ tiles.forEach(t=>{ const c=t.querySelector('canvas'); if(c){ c.width=4; c.height=5; } }); return; }
+  let i=0;
+  const step=()=>{ if(job!==thumbJob) return; const t=tiles[i++]; if(!t) return;
+    const c=t.querySelector('canvas'); if(c){ try{ const keepP=PREVIEW; PREVIEW=true; render(c,t.dataset.val,state.format,200); PREVIEW=keepP; }catch(e){ console.warn('thumb',t.dataset.val,e); } }
+    setTimeout(step,16); };
+  setTimeout(step,250);
+}
 function refresh(){
   try{ qualityHint(); }catch(e){}
+  try{ sceneThumbs(); }catch(e){}
   cancelAnimationFrame(raf);
   raf=requestAnimationFrame(()=>{
     document.querySelectorAll('.row[data-for]').forEach(r=>{ r.style.display = r.dataset.for.split(',').includes(String(state.scene).startsWith('ff:')?'ff':state.scene)?'':'none'; });
@@ -1102,14 +1137,24 @@ function drawFocus(){
 /* ---------- UI ---------- */
 function chips(el,items,key){
   el.innerHTML='';
+  const grid=el.id==='sceneChips'; el.classList.toggle('grid',grid);
   for(const [val,label] of items){
-    const b=document.createElement('button'); b.className='chip'; b.textContent=label; b.dataset.val=val;
+    const b=document.createElement('button'); b.className='chip'; b.dataset.val=val;
+    if(grid){ const cv=document.createElement('canvas'); cv.width=4; cv.height=5; const sp=document.createElement('span'); sp.textContent=label; b.append(cv,sp); }
+    else b.textContent=label;
     b.setAttribute('aria-pressed',state[key]===val);
     b.onclick=()=>{ state[key]=val; el.querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed',c.dataset.val===val)); persist(); refresh(); };
     el.appendChild(b);
   }
+  if(grid){ thumbKey=''; setTimeout(()=>sceneThumbs(true),0); }
 }
 chips($('sceneChips'),SCENES,'scene');
+function showTab(t){ document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));
+  document.querySelectorAll('section[data-tab]').forEach(x=>x.classList.toggle('on',x.dataset.tab===t));
+  try{ localStorage.setItem('nw-tab',t); }catch(e){} if(t==='brand') refresh(); }
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{ showTab(b.dataset.t); window.scrollTo({top:Math.min(window.scrollY,$('tabs').offsetTop),behavior:'smooth'}); });
+let tab0='scene'; try{ tab0=localStorage.getItem('nw-tab')||'scene'; }catch(e){} showTab(['scene','brand','caption','batch'].includes(tab0)?tab0:'scene');
+$('expand').onclick=()=>{ const big=document.querySelector('.stage').classList.toggle('big'); $('expand').textContent=big?'⤡':'⤢'; };
 $('openTemplates').onclick=()=>openPhotoTemplates();
 $('ffEdit').onclick=()=>openPhotoTemplates(state.scene.slice(3));
 let ffDelArm=0; $('ffDelete').onclick=async()=>{
