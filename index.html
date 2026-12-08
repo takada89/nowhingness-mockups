@@ -114,6 +114,8 @@ textarea{width:100%;min-height:170px;background:var(--chip);border:0;border-radi
   <section>
     <h2>Scene</h2>
     <div class="chips" id="sceneChips"></div>
+    <div class="btnrow"><button class="chip" id="openTemplates">📷 Make a scene from your own photo</button></div>
+    <p class="hint" style="margin-top:6px">Opens Photo templates: upload a photo of your phone, laptop or wall, it finds the screens, and templates you save there show up here as 📷 scenes.</p>
   </section>
   <section>
     <h2>Size</h2>
@@ -131,7 +133,7 @@ textarea{width:100%;min-height:170px;background:var(--chip);border:0;border-radi
       <div class="row" data-for="frame,dark,custom"><label>Frame</label><div class="chips" id="frameChips"></div></div>
       <div class="row" data-for="clean"><label>Border colour</label><div class="chips" id="borderChips"></div></div>
       <div class="row" data-for="shirt,mug,tote"><label>Product colour</label><div class="chips" id="garmentChips"></div></div>
-      <div class="row" data-for="phone,galaxy,tablet,laptop,monitor"><label>Fill the screen (crops art)</label><label class="switch"><input type="checkbox" id="fill"><span></span></label></div>
+      <div class="row" data-for="phone,galaxy,tablet,laptop,monitor,ff"><label>Fill the screen (crops art)</label><label class="switch"><input type="checkbox" id="fill"><span></span></label></div>
       <div class="row" data-for="phone,galaxy,tablet"><label>Tilt device</label><label class="switch"><input type="checkbox" id="tilt"><span></span></label></div>
       <div class="row" data-for="gallery"><label>Title on label</label><input type="text" id="title" placeholder="Untitled" maxlength="40"></div>
     </div>
@@ -198,7 +200,7 @@ textarea{width:100%;min-height:170px;background:var(--chip);border:0;border-radi
       <button class="btn primary" id="batchBtn" style="width:100%;margin-top:8px">Pick pieces for batch</button>
     </div>
   </section>
-  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 21</span></p></section>
+  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 22</span></p></section>
 </div>
 </main>
 
@@ -587,6 +589,89 @@ function toteScene(ctx,W,H){
   ctx.restore();
   signature(ctx,W,H,sigOn(wall));
 }
+/* ---------- Photo templates (made in photo-templates.html, saved on this phone) ---------- */
+const FF_TPL={};
+function isScreenScene(sc){ return DEVICES.includes(sc) || String(sc).startsWith('ff:'); }
+function ffOpenDB(name,store,keyPath){ return new Promise((res,rej)=>{ if(!window.indexedDB) return rej(new Error('no IndexedDB'));
+  const r=indexedDB.open(name,1); r.onupgradeneeded=()=>{ const db=r.result; if(!db.objectStoreNames.contains(store)) db.createObjectStore(store,keyPath?{keyPath}:undefined); };
+  r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); }
+function ffLoadImg(src){ return new Promise((res,rej)=>{ const im=new Image(); im.onload=()=>res(im); im.onerror=rej; im.src=src; }); }
+async function loadPhotoTemplates(){
+  let list=[];
+  try{ const db=await ffOpenDB('FrameForgeDB','templates','id');
+    list=await new Promise((res,rej)=>{ const q=db.transaction('templates').objectStore('templates').getAll(); q.onsuccess=()=>res(q.result||[]); q.onerror=()=>rej(q.error); }); db.close();
+  }catch(e){ console.warn('templates',e); }
+  list.sort((a,b)=>(b.savedAt||0)-(a.savedAt||0));
+  for(const t of list.slice(0,30)){
+    try{
+      if(!/^data:image\//.test(t.baseDataUrl||'')) continue;
+      const frames=(Array.isArray(t.frames)&&t.frames.length?t.frames:(t.corners?[{corners:t.corners,cornerRadius:t.cornerRadius,cutoutType:t.cutoutType,fitMode:t.fitMode}]:[]))
+        .filter(f=>Array.isArray(f.corners)&&f.corners.length===4);
+      if(!frames.length) continue;
+      const base=await ffLoadImg(t.baseDataUrl);
+      let mask=null; if(/^data:image\//.test(t.maskDataUrl||'')) mask=await ffLoadImg(t.maskDataUrl);
+      const key='ff:'+t.id; FF_TPL[key]={name:String(t.name||'My template').slice(0,40),base,bw:base.naturalWidth,bh:base.naturalHeight,mask,frames,optics:t.optics||{}};
+      DRAW[key]=(ctx,W,H)=>ffScene(ctx,W,H,FF_TPL[key]);
+      SCENES.push([key,'📷 '+FF_TPL[key].name]);
+    }catch(e){ console.warn('template skipped',e); }
+  }
+  chips($('sceneChips'),SCENES,'scene');
+  if(String(state.scene).startsWith('ff:') && !DRAW[state.scene]){ state.scene='frame'; persist(); chips($('sceneChips'),SCENES,'scene'); }
+  refresh();
+}
+function ffScene(ctx,W,H,T){
+  const u=Math.min(W,H), bw=T.bw, bh=T.bh;
+  // place the photo: cover the canvas, but zoom out (with a blurred fill) if that would cut off a screen
+  let minx=1,miny=1,maxx=0,maxy=0; for(const f of T.frames) for(const c of f.corners){ minx=Math.min(minx,c.x); maxx=Math.max(maxx,c.x); miny=Math.min(miny,c.y); maxy=Math.max(maxy,c.y); }
+  const kc=Math.max(W/bw,H/bh), fw=(maxx-minx)*bw, fh=(maxy-miny)*bh;
+  let k=kc; if(fw*k>W*0.96||fh*k>H*0.96) k=Math.min(W*0.92/fw,H*0.92/fh);
+  const cx=(minx+maxx)/2*bw, cy=(miny+maxy)/2*bh;
+  let ox=W/2-cx*k, oy=H/2-cy*k;
+  if(k>=kc-1e-6){ ox=Math.min(0,Math.max(W-bw*k,ox)); oy=Math.min(0,Math.max(H-bh*k,oy)); }
+  const P=c=>[ox+c.x*bw*k, oy+c.y*bh*k];
+  const drawBase=g=>g.drawImage(T.base,ox,oy,bw*k,bh*k);
+  if(k<kc-1e-6){ ctx.save(); ctx.filter=`blur(${Math.round(u*0.03*S)}px) brightness(.7)`; drawCover(ctx,T.base,bw,bh,-W*0.05,-H*0.05,W*1.1,H*1.1); ctx.restore(); ctx.filter='none';
+    ctx.save(); shadow(ctx,u*0.04,0,u*0.015,'rgba(0,0,0,.45)'); ctx.fillStyle='#000'; ctx.fillRect(ox,oy,bw*k,bh*k); ctx.restore(); }
+  drawBase(ctx);
+  const glare=Math.max(0,Math.min(1,T.optics.realGlare ?? 0.45));
+  for(const f of T.frames){
+    const q=f.corners.map(P), Hm=sq2quad(q);
+    // screen shape in its own flat space
+    const c=f.corners, tw=(Math.hypot((c[1].x-c[0].x)*bw,(c[1].y-c[0].y)*bh)+Math.hypot((c[2].x-c[3].x)*bw,(c[2].y-c[3].y)*bh))/2,
+          th=(Math.hypot((c[3].x-c[0].x)*bw,(c[3].y-c[0].y)*bh)+Math.hypot((c[2].x-c[1].x)*bw,(c[2].y-c[1].y)*bh))/2;
+    const asp=Math.max(0.2,Math.min(5,tw/Math.max(1,th)));
+    const L=Math.round(Math.min(2400,Math.max(tw,th)*k*S*1.15)), TW=asp>=1?L:Math.round(L*asp), TH=asp>=1?Math.round(L/asp):L;
+    const tex=document.createElement('canvas'); tex.width=Math.max(8,TW); tex.height=Math.max(8,TH); const g=tex.getContext('2d');
+    const inset=+f.inset||0, margin=inset*Math.min(asp,1), hx=Math.max(0.02,0.5-margin/asp), hy=Math.max(0.02,0.5-margin);
+    const ix=(0.5-hx)*tex.width, iy=(0.5-hy)*tex.height, iw=2*hx*tex.width, ih=2*hy*tex.height;
+    const rad=(f.cornerRadius ?? 0.06)*Math.min(hx*asp,hy)*2*tex.height;
+    const keepS=S; S=1; screenArt(g,ix,iy,iw,ih,Math.min(rad,iw/2,ih/2)); S=keepS;
+    // camera cutout
+    const ct=+f.cutoutType||0, cs=f.cutoutScale ?? 0.7, co=f.cutoutOffset ?? 0.032;
+    if(ct){ g.fillStyle='#000'; const sm=Math.min(iw,ih), mx=ix+iw/2, my=iy+ih*co;
+      if(ct===1){ const r=sm*0.028*cs; g.beginPath(); g.arc(mx,my+r,r,0,Math.PI*2); g.fill(); }
+      else if(ct===2){ const w=sm*0.3*cs, h=sm*0.085*cs; rrect(g,mx-w/2,my,w,h,h/2); g.fill(); }
+      else { const w=sm*0.45*cs, h=sm*0.07*cs; rrect(g,mx-w/2,iy-h*0.5,w,h*1.5,h*0.5); g.fill(); } }
+    warp(ctx,tex,tex.width,tex.height,Hm,PREVIEW?16:32);
+    // the photo's own reflections on the glass
+    if(glare>0){ ctx.save(); ctx.beginPath(); q.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y)); ctx.closePath(); ctx.clip();
+      ctx.globalCompositeOperation='screen'; ctx.globalAlpha=glare*0.45; drawBase(ctx); ctx.restore(); }
+  }
+  // fingers / objects painted in front of the screens
+  if(T.mask){ const m=document.createElement('canvas'); m.width=ctx.canvas.width; m.height=ctx.canvas.height; const g=m.getContext('2d'); g.setTransform(S,0,0,S,0,0);
+    drawBase(g); g.globalCompositeOperation='destination-in'; g.drawImage(T.mask,ox,oy,bw*k,bh*k);
+    ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.drawImage(m,0,0); ctx.restore(); }
+  signature(ctx,W,H,'rgba(255,255,255,.85)');
+}
+async function openPhotoTemplates(){
+  if(ART){ try{
+    const sz=fit(ART.w,ART.h,2400,2400), c=document.createElement('canvas'); c.width=Math.round(Math.min(ART.w,sz.w)); c.height=Math.round(Math.min(ART.h,sz.h));
+    c.getContext('2d').drawImage(ART.img,0,0,c.width,c.height);
+    const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.93));
+    const db=await ffOpenDB('NowhingnessShare','kv'); await new Promise((res,rej)=>{ const tx=db.transaction('kv','readwrite'); tx.objectStore('kv').put(blob,'art'); tx.oncomplete=res; tx.onerror=()=>rej(tx.error); }); db.close();
+  }catch(e){ console.warn(e); } }
+  location.href='photo-templates.html'+(ART?'?art=1':'');
+}
 /* framed artwork with optional mat; returns outer rect */
 function framed(ctx,W,H,cx,cy,maxW,maxH,frame,opts={}){
   const u=Math.min(W,H);
@@ -957,7 +1042,7 @@ function render(canvas,scene,fmt,maxPx){
   const ctx=canvas.getContext('2d'); S=s;
   ctx.setTransform(s,0,0,s,0,0); ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality='high';
   ctx.clearRect(0,0,F.w,F.h);
-  DRAW[scene](ctx,F.w,F.h);
+  (DRAW[scene]||DRAW.frame)(ctx,F.w,F.h);
   noShadow(ctx); ctx.setTransform(1,0,0,1,0,0); S=1;
   return canvas;
 }
@@ -968,8 +1053,8 @@ function refresh(){
   try{ qualityHint(); }catch(e){}
   cancelAnimationFrame(raf);
   raf=requestAnimationFrame(()=>{
-    document.querySelectorAll('.row[data-for]').forEach(r=>{ r.style.display = r.dataset.for.split(',').includes(state.scene)?'':'none'; });
-    const canDrag = (DEVICES.includes(state.scene) && state.fillScreen) || state.scene==='custom';
+    document.querySelectorAll('.row[data-for]').forEach(r=>{ r.style.display = r.dataset.for.split(',').includes(String(state.scene).startsWith('ff:')?'ff':state.scene)?'':'none'; });
+    const canDrag = (isScreenScene(state.scene) && state.fillScreen) || state.scene==='custom';
     $('dragHint').textContent = state.scene==='custom' ? 'Drag the pink corners onto the spot in your photo where the art should go.' : 'Drag the picture to choose which part fills the screen.';
     $('dragHint').hidden = !(ART && canDrag); $('preview').style.touchAction = canDrag?'none':'auto';
     if(!ART) return;
@@ -1005,6 +1090,7 @@ function chips(el,items,key){
   }
 }
 chips($('sceneChips'),SCENES,'scene');
+$('openTemplates').onclick=openPhotoTemplates; loadPhotoTemplates();
 chips($('formatChips'),Object.entries(FORMATS).map(([k,v])=>[k,v.label]),'format');
 chips($('qualityChips'),[['hi','High (2×)'],['std','Standard']],'quality');
 function qualityHint(){ const F=FORMATS[state.format], k=state.quality==='std'?1:2;
@@ -1038,7 +1124,7 @@ $('preview').addEventListener('pointerdown',e=>{
   if(ART && state.scene==='custom'){ const F=FORMATS[state.format], [x,y,k]=logical(e), q=getQuad(F.w,F.h);
     let best=-1, bd=1e9; q.forEach(([a,b],i)=>{ const d=Math.hypot(a-x,b-y); if(d<bd){bd=d;best=i;} });
     if(bd*k<60){ corner=best; $('preview').setPointerCapture(e.pointerId); } return; }
-  if(!ART||!DEVICES.includes(state.scene)||!state.fillScreen) return;
+  if(!ART||!isScreenScene(state.scene)||!state.fillScreen) return;
   drag={x:e.clientX,y:e.clientY,px:state.pan.x,py:state.pan.y}; $('preview').setPointerCapture(e.pointerId); });
 $('preview').addEventListener('pointermove',e=>{
   if(corner!==null){ const F=FORMATS[state.format], [x,y]=logical(e);
