@@ -133,6 +133,7 @@ textarea{width:100%;min-height:170px;background:var(--chip);border:0;border-radi
       <div class="row" data-for="frame,dark,custom"><label>Frame</label><div class="chips" id="frameChips"></div></div>
       <div class="row" data-for="clean"><label>Border colour</label><div class="chips" id="borderChips"></div></div>
       <div class="row" data-for="shirt,mug,tote"><label>Product colour</label><div class="chips" id="garmentChips"></div></div>
+      <div class="row" data-for="ff"><label>Photo scene</label><div class="chips"><button class="chip" id="ffEdit">Edit corners &amp; hands</button><button class="chip" id="ffDelete">Delete</button></div></div>
       <div class="row" data-for="phone,galaxy,tablet,laptop,monitor,ff"><label>Fill the screen (crops art)</label><label class="switch"><input type="checkbox" id="fill"><span></span></label></div>
       <div class="row" data-for="phone,galaxy,tablet"><label>Tilt device</label><label class="switch"><input type="checkbox" id="tilt"><span></span></label></div>
       <div class="row" data-for="gallery"><label>Title on label</label><input type="text" id="title" placeholder="Untitled" maxlength="40"></div>
@@ -200,7 +201,7 @@ textarea{width:100%;min-height:170px;background:var(--chip);border:0;border-radi
       <button class="btn primary" id="batchBtn" style="width:100%;margin-top:8px">Pick pieces for batch</button>
     </div>
   </section>
-  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 22</span></p></section>
+  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 23</span></p></section>
 </div>
 </main>
 
@@ -615,7 +616,18 @@ async function loadPhotoTemplates(){
       SCENES.push([key,'📷 '+FF_TPL[key].name]);
     }catch(e){ console.warn('template skipped',e); }
   }
+  const qs=new URLSearchParams(location.search), want=qs.get('scene');
+  if(want && DRAW[want]){ state.scene=want; persist(); }
   chips($('sceneChips'),SCENES,'scene');
+  if(qs.get('from')==='templates'){
+    history.replaceState(null,'',location.pathname);
+    if(!ART){ try{ const db=await ffOpenDB('NowhingnessShare','kv');
+      const [blob,name]=await Promise.all(['art','artName'].map(k=>new Promise(r=>{ const q=db.transaction('kv').objectStore('kv').get(k); q.onsuccess=()=>r(q.result); q.onerror=()=>r(null); }))); db.close();
+      if(blob){ const f=new File([blob],(name||'art')+'.jpg',{type:'image/jpeg'}); await $('file').onchange({target:{files:[f],value:''}}); }
+    }catch(e){ console.warn(e); } }
+    if(want && DRAW[want]) toast('Your new scene is ready',3000);
+    const sel=document.querySelector('#sceneChips .chip[aria-pressed="true"]'); if(sel) sel.scrollIntoView({block:'nearest',inline:'center'});
+  }
   if(String(state.scene).startsWith('ff:') && !DRAW[state.scene]){ state.scene='frame'; persist(); chips($('sceneChips'),SCENES,'scene'); }
   refresh();
 }
@@ -645,7 +657,15 @@ function ffScene(ctx,W,H,T){
     const inset=+f.inset||0, margin=inset*Math.min(asp,1), hx=Math.max(0.02,0.5-margin/asp), hy=Math.max(0.02,0.5-margin);
     const ix=(0.5-hx)*tex.width, iy=(0.5-hy)*tex.height, iw=2*hx*tex.width, ih=2*hy*tex.height;
     const rad=(f.cornerRadius ?? 0.06)*Math.min(hx*asp,hy)*2*tex.height;
-    const keepS=S; S=1; screenArt(g,ix,iy,iw,ih,Math.min(rad,iw/2,ih/2)); S=keepS;
+    const O=T.optics||{}, br=O.brightness ?? 1, sat=O.saturation ?? 1, blur=(O.lensBlur ?? 0)*tex.width/1200;
+    g.filter=`brightness(${br}) saturate(${sat})${blur>0.3?` blur(${blur.toFixed(1)}px)`:''}`;
+    const keepS=S; S=1; screenArt(g,ix,iy,iw,ih,Math.min(rad,iw/2,ih/2)); S=keepS; g.filter='none';
+    g.save(); rrect(g,ix,iy,iw,ih,Math.min(rad,iw/2,ih/2)); g.clip();
+    const warm=O.warmth||0; if(Math.abs(warm)>0.01){ g.globalCompositeOperation='soft-light'; g.fillStyle=warm>0?`rgba(255,150,40,${Math.min(.6,warm*1.2)})`:`rgba(60,130,255,${Math.min(.6,-warm*1.2)})`; g.fillRect(ix,iy,iw,ih); }
+    const lift=O.blackLift||0; if(lift>0){ g.globalCompositeOperation='lighten'; const v=Math.round(lift*255); g.fillStyle=`rgb(${v},${v},${v})`; g.fillRect(ix,iy,iw,ih); }
+    const sheen=O.synthGlare||0; if(sheen>0){ g.globalCompositeOperation='screen'; const gr=g.createLinearGradient(ix,iy,ix+iw*0.7,iy+ih); gr.addColorStop(0,`rgba(255,255,255,${sheen*0.5})`); gr.addColorStop(.45,'rgba(255,255,255,0)'); g.fillStyle=gr; g.fillRect(ix,iy,iw,ih); }
+    const grain=O.filmGrain||0; if(grain>0){ g.globalCompositeOperation='source-over'; noise(g,ix+iw,iy+ih,grain*0.8); }
+    g.restore();
     // camera cutout
     const ct=+f.cutoutType||0, cs=f.cutoutScale ?? 0.7, co=f.cutoutOffset ?? 0.032;
     if(ct){ g.fillStyle='#000'; const sm=Math.min(iw,ih), mx=ix+iw/2, my=iy+ih*co;
@@ -663,14 +683,14 @@ function ffScene(ctx,W,H,T){
     ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.drawImage(m,0,0); ctx.restore(); }
   signature(ctx,W,H,'rgba(255,255,255,.85)');
 }
-async function openPhotoTemplates(){
+async function openPhotoTemplates(editId){
   if(ART){ try{
-    const sz=fit(ART.w,ART.h,2400,2400), c=document.createElement('canvas'); c.width=Math.round(Math.min(ART.w,sz.w)); c.height=Math.round(Math.min(ART.h,sz.h));
+    const sz=fit(ART.w,ART.h,4096,4096), c=document.createElement('canvas'); c.width=Math.round(Math.min(ART.w,sz.w)); c.height=Math.round(Math.min(ART.h,sz.h));
     c.getContext('2d').drawImage(ART.img,0,0,c.width,c.height);
-    const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.93));
-    const db=await ffOpenDB('NowhingnessShare','kv'); await new Promise((res,rej)=>{ const tx=db.transaction('kv','readwrite'); tx.objectStore('kv').put(blob,'art'); tx.oncomplete=res; tx.onerror=()=>rej(tx.error); }); db.close();
+    const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.95));
+    const db=await ffOpenDB('NowhingnessShare','kv'); await new Promise((res,rej)=>{ const tx=db.transaction('kv','readwrite'); tx.objectStore('kv').put(blob,'art'); tx.objectStore('kv').put(ART.name||'art','artName'); tx.oncomplete=res; tx.onerror=()=>rej(tx.error); }); db.close();
   }catch(e){ console.warn(e); } }
-  location.href='photo-templates.html'+(ART?'?art=1':'');
+  location.href='photo-templates.html'+(editId?'?edit='+encodeURIComponent(editId):'');
 }
 /* framed artwork with optional mat; returns outer rect */
 function framed(ctx,W,H,cx,cy,maxW,maxH,frame,opts={}){
@@ -1090,7 +1110,15 @@ function chips(el,items,key){
   }
 }
 chips($('sceneChips'),SCENES,'scene');
-$('openTemplates').onclick=openPhotoTemplates; loadPhotoTemplates();
+$('openTemplates').onclick=()=>openPhotoTemplates();
+$('ffEdit').onclick=()=>openPhotoTemplates(state.scene.slice(3));
+let ffDelArm=0; $('ffDelete').onclick=async()=>{
+  if(Date.now()-ffDelArm>4000){ ffDelArm=Date.now(); toast('Tap Delete again to remove this scene',3500); return; }
+  const key=state.scene, id=key.slice(3);
+  try{ const db=await ffOpenDB('FrameForgeDB','templates','id'); await new Promise((res,rej)=>{ const tx=db.transaction('templates','readwrite'); tx.objectStore('templates').delete(id); tx.oncomplete=res; tx.onerror=()=>rej(tx.error); }); db.close(); }catch(e){ toast('Could not delete it'); return; }
+  delete DRAW[key]; delete FF_TPL[key]; const i=SCENES.findIndex(x=>x[0]===key); if(i>=0) SCENES.splice(i,1);
+  state.scene='frame'; persist(); chips($('sceneChips'),SCENES,'scene'); refresh(); toast('Scene deleted'); };
+loadPhotoTemplates();
 chips($('formatChips'),Object.entries(FORMATS).map(([k,v])=>[k,v.label]),'format');
 chips($('qualityChips'),[['hi','High (2×)'],['std','Standard']],'quality');
 function qualityHint(){ const F=FORMATS[state.format], k=state.quality==='std'?1:2;
