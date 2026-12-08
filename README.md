@@ -33,6 +33,11 @@ A mockup maker that runs in your phone's browser. Pick a piece from your gallery
 - Clay (all-white) renders and light phones: it finds the phone outline, then the faint screen line just inside it, so the art sits on the screen (Version 26).
 - A switched-off black screen on a black table can still be missed. Place the corners by hand, then tap Snap to edges.
 
+## Looks and feed preview (Version 27)
+
+- **My looks** (above the tabs): tap **＋ Save this look** to keep your scene, size, quality, wall/frame/border/product colours, art size, signature and caption settings (platform, app, call to action, hashtag place, explanation) under a name. Tap a look to switch to it. The look you're on is highlighted. **Edit** lets you rename, update or delete looks. Your art, title, mood and subject are never changed.
+- **Feed** tab: a 3x3 Instagram-style grid (3:4 tiles) with your next post on top. Choose whether the grid shows this scene or the carousel's first slide. **＋ Add my recent posts** (pick them newest first) fills the rest. **✓ I posted this one** adds the current post. Tap a tile to move it or remove it. Kept on this phone only.
+
 ## Putting it on your Android phone
 
 **Option A (recommended): free web link, installed like an app.**

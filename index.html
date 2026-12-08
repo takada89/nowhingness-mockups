@@ -86,6 +86,22 @@ textarea{width:100%;min-height:170px;background:var(--chip);border:0;border-radi
 .tabs{display:flex;gap:6px;margin:8px 0 2px;background:var(--panel);border-radius:14px;padding:4px}
 .tabs button{flex:1;border:0;background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:600;padding:11px 4px;border-radius:10px}
 .tabs button[aria-selected="true"]{background:var(--chip-on);color:#111}
+.looks{margin-top:4px}
+.looks-head{display:flex;align-items:center;justify-content:space-between}
+.looks-head h2{margin-bottom:6px}
+.ghost.small{padding:6px 12px;font-size:13px}
+#looksChips .chip.add{background:none;border:1.5px dashed var(--muted);color:var(--text)}
+.look-row{display:flex;align-items:center;gap:6px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+.look-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.look-row .chip{padding:8px 11px;font-size:13px}
+.feed-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin:8px 0;background:#000;border-radius:10px;overflow:hidden}
+.feed-tile{position:relative;aspect-ratio:3/4;background:#16161a;border:0;padding:0;overflow:hidden}
+.feed-tile canvas,.feed-tile img{width:100%;height:100%;object-fit:cover;display:block}
+.feed-tile .tag{position:absolute;left:5px;top:5px;background:var(--chip-on);color:#111;font-size:11px;font-weight:700;border-radius:6px;padding:2px 6px}
+.feed-tile.empty-t{display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px}
+.feed-tile.sel{outline:3px solid var(--chip-on);outline-offset:-3px}
+.feed-tools{position:absolute;inset:auto 0 0 0;display:flex;justify-content:space-between;gap:2px;padding:4px;background:linear-gradient(transparent,rgba(0,0,0,.75))}
+.feed-tools button{flex:1;border:0;border-radius:8px;background:rgba(255,255,255,.9);color:#111;font-size:13px;font-weight:700;padding:7px 0}
 section[data-tab]{display:none}
 section[data-tab].on{display:block}
 .expand{position:absolute;right:8px;bottom:8px;width:40px;height:40px;border-radius:12px;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:18px;z-index:2}
@@ -97,6 +113,7 @@ section[data-tab].on{display:block}
   .stage{position:sticky;top:0;z-index:4;background:var(--bg);padding-top:6px;padding-bottom:4px;box-shadow:0 8px 14px -10px rgba(0,0,0,.8)}
   #preview{max-height:38vh}
   .stage.big #preview{max-height:68vh}
+  body.feed-on .stage:not(.big) #preview{max-height:20vh}
   .preview-wrap{min-height:140px}
 }
 @media (min-width:900px){ .expand{display:none} }
@@ -127,9 +144,15 @@ section[data-tab].on{display:block}
     </div>
   </div>
   <p class="hint" id="dragHint" hidden>Drag the picture to choose which part fills the screen.</p>
-  <nav class="tabs" role="tablist" id="tabs"><button data-t="scene">Scene</button><button data-t="brand">Brand</button><button data-t="caption">Caption</button><button data-t="batch">Batch</button></nav>
+  <nav class="tabs" role="tablist" id="tabs"><button data-t="scene">Scene</button><button data-t="brand">Brand</button><button data-t="caption">Caption</button><button data-t="batch">Batch</button><button data-t="feed">Feed</button></nav>
 </div>
 <div class="controls">
+  <section class="looks">
+    <div class="looks-head"><h2>My looks</h2><button class="ghost small" id="looksEdit" hidden>Edit</button></div>
+    <div class="chips" id="looksChips"></div>
+    <div id="looksManage" hidden></div>
+    <p class="hint" id="looksHint">Save your favourite scene, size, signature and caption settings as a look, then switch with one tap. Your art, title and mood stay as they are.</p>
+  </section>
   <section data-tab="scene">
     <h2>Scene</h2>
     <div class="chips" id="sceneChips"></div>
@@ -220,7 +243,18 @@ section[data-tab].on{display:block}
       <button class="btn primary" id="batchBtn" style="width:100%;margin-top:8px">Pick pieces for batch</button>
     </div>
   </section>
-  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 26</span></p></section>
+  <section data-tab="feed">
+    <h2>Feed preview</h2>
+    <p class="hint" style="margin-top:0">How your profile grid looks with this post on top. Instagram shows grid tiles as 3:4, so a little of the top and bottom of a 4:5 post is hidden there.</p>
+    <div class="row"><label>Next post shows</label><div class="chips" id="feedCoverChips"></div></div>
+    <div class="feed-grid" id="feedGrid"></div>
+    <div class="btnrow">
+      <button class="chip" id="feedAdd">＋ Add my recent posts</button>
+      <button class="chip" id="feedPosted" disabled>✓ I posted this one</button>
+    </div>
+    <p class="hint">Add your last posts (screenshots or the images themselves, newest first). Tap a tile to move or remove it. Kept only on this phone.</p>
+  </section>
+  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 27</span></p></section>
 </div>
 </main>
 
@@ -243,6 +277,7 @@ section[data-tab].on{display:block}
 <input type="file" id="file" accept="image/*" hidden>
 <input type="file" id="bgFile" accept="image/*" hidden>
 <input type="file" id="batchFile" accept="image/*" multiple hidden>
+<input type="file" id="feedFile" accept="image/*" multiple hidden>
 
 <script>
 "use strict";
@@ -1118,6 +1153,8 @@ function refresh(){
     render($('c2'),'detail',state.format,360);
     render($('c3'),state.scene==='clean'?'frame':state.scene,state.format,360);
     drawFocus();
+    if($('feedNext') && $('feedGrid').closest('section').classList.contains('on')) feedNextUpdate(); else if(ART && $('feedGrid').closest('section').classList.contains('on') && !$('feedNext')) feedRender();
+    try{ renderLooksPressed(); }catch(e){}
   });
 }
 function drawFocus(){
@@ -1151,9 +1188,10 @@ function chips(el,items,key){
 chips($('sceneChips'),SCENES,'scene');
 function showTab(t){ document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));
   document.querySelectorAll('section[data-tab]').forEach(x=>x.classList.toggle('on',x.dataset.tab===t));
-  try{ localStorage.setItem('nw-tab',t); }catch(e){} if(t==='brand') refresh(); }
+  document.body.classList.toggle('feed-on',t==='feed');
+  try{ localStorage.setItem('nw-tab',t); }catch(e){} if(t==='brand') refresh(); if(t==='feed') feedRender(); }
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{ showTab(b.dataset.t); window.scrollTo({top:Math.min(window.scrollY,$('tabs').offsetTop),behavior:'smooth'}); });
-let tab0='scene'; try{ tab0=localStorage.getItem('nw-tab')||'scene'; }catch(e){} showTab(['scene','brand','caption','batch'].includes(tab0)?tab0:'scene');
+let tab0='scene'; try{ tab0=localStorage.getItem('nw-tab')||'scene'; }catch(e){} showTab(['scene','brand','caption','batch','feed'].includes(tab0)?tab0:'scene');
 $('expand').onclick=()=>{ const big=document.querySelector('.stage').classList.toggle('big'); $('expand').textContent=big?'⤡':'⤢'; };
 $('openTemplates').onclick=()=>openPhotoTemplates();
 $('ffEdit').onclick=()=>openPhotoTemplates(state.scene.slice(3));
@@ -1741,6 +1779,114 @@ $('capTitle').value=state.title; $('capTitle').oninput=e=>{ state.title=e.target
 $('title').addEventListener('input',()=>{ $('capTitle').value=state.title; buildCaption(); });
 $('sigText').addEventListener('input',buildCaption);
 $('capMood').value=state.capMood; $('capMood').oninput=e=>{ state.capMood=e.target.value; capRefresh(); };
+/* ---------- My looks: saved sets of settings, one tap to switch ---------- */
+const LOOK_KEYS=['scene','format','quality','wall','frame','border','garment','tilt','artSize','fillScreen','blend','sig','sigText','sigStyle','sigPos','zoom','capPlat','capApp','capCta','capTagPlace','capAbout'];
+const CHIP_KEYS={sceneChips:'scene',formatChips:'format',qualityChips:'quality',wallChips:'wall',frameChips:'frame',borderChips:'border',garmentChips:'garment',sigStyleChips:'sigStyle',sigPosChips:'sigPos',capPlatChips:'capPlat',capAppChips:'capApp',capCtaChips:'capCta',capTagPlaceChips:'capTagPlace',capAboutChips:'capAbout'};
+function loadLooks(){ try{ return JSON.parse(localStorage.getItem('nw-looks')||'[]'); }catch(e){ return []; } }
+function storeLooks(l){ try{ localStorage.setItem('nw-looks',JSON.stringify(l)); return true; }catch(e){ toast('Could not save on this device'); return false; } }
+function currentLook(){ const o={}; for(const k of LOOK_KEYS) o[k]=state[k]; return o; }
+function lookMatches(v){ return LOOK_KEYS.every(k=>v[k]===undefined || v[k]===state[k]); }
+function syncControls(){
+  for(const [id,k] of Object.entries(CHIP_KEYS)){ const el=$(id); if(el) el.querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed',c.dataset.val===String(state[k]))); }
+  $('artSize').value=state.artSize; $('fill').checked=state.fillScreen; $('tilt').checked=state.tilt; $('sig').checked=state.sig;
+  $('sigText').value=state.sigText; $('zoom').value=state.zoom; $('blend').value=state.blend;
+}
+function applyMyLook(l){
+  const v=Object.assign({},l.v);
+  if(v.scene && !SCENES.some(s=>s[0]===v.scene)) delete v.scene; // its 📷 scene was deleted
+  for(const k of LOOK_KEYS) if(v[k]!==undefined) state[k]=v[k];
+  persist(); syncControls(); try{ buildCaption(); }catch(e){} refresh(); renderLooks();
+  toast('Look “'+l.name+'” on');
+}
+let looksEditing=false;
+function renderLooks(){
+  const looks=loadLooks(), el=$('looksChips'); el.innerHTML='';
+  for(const l of looks){
+    const b=document.createElement('button'); b.className='chip'; b.textContent=l.name;
+    b.setAttribute('aria-pressed',lookMatches(l.v)); b.onclick=()=>applyMyLook(l); el.appendChild(b);
+  }
+  const add=document.createElement('button'); add.className='chip add'; add.id='lookSave'; add.textContent='＋ Save this look';
+  add.onclick=()=>{
+    const l=loadLooks(); const name=(prompt('Name this look',`Look ${l.length+1}`)||'').trim().slice(0,30); if(!name) return;
+    l.push({id:'l'+Date.now(),name,v:currentLook()}); if(storeLooks(l)){ renderLooks(); toast('Saved “'+name+'”'); }
+  };
+  el.appendChild(add);
+  $('looksEdit').hidden=!looks.length; $('looksEdit').textContent=looksEditing?'Done':'Edit';
+  $('looksHint').hidden=looks.length>0;
+  const m=$('looksManage'); m.hidden=!(looksEditing&&looks.length); m.innerHTML='';
+  if(looksEditing) looks.forEach((l,i)=>{
+    const r=document.createElement('div'); r.className='look-row';
+    const n=document.createElement('span'); n.textContent=l.name; r.appendChild(n);
+    const mk=(t,f)=>{ const b=document.createElement('button'); b.className='chip'; b.textContent=t; b.onclick=f; r.appendChild(b); return b; };
+    mk('Rename',()=>{ const nm=(prompt('New name',l.name)||'').trim().slice(0,30); if(!nm) return; const a=loadLooks(); a[i].name=nm; storeLooks(a); renderLooks(); });
+    mk('Update',()=>{ const a=loadLooks(); a[i].v=currentLook(); storeLooks(a); renderLooks(); toast('“'+l.name+'” now uses the current settings'); });
+    let arm=0; const del=mk('Delete',()=>{ if(Date.now()-arm>2500){ arm=Date.now(); del.textContent='Sure?'; setTimeout(()=>{ del.textContent='Delete'; },2500); return; }
+      const a=loadLooks(); a.splice(i,1); storeLooks(a); if(!a.length) looksEditing=false; renderLooks(); toast('Look deleted'); });
+    m.appendChild(r);
+  });
+}
+function renderLooksPressed(){ const looks=loadLooks(); $('looksChips').querySelectorAll('.chip:not(.add)').forEach((b,i)=>{ if(looks[i]) b.setAttribute('aria-pressed',lookMatches(looks[i].v)); }); }
+$('looksEdit').onclick=()=>{ looksEditing=!looksEditing; renderLooks(); };
+renderLooks();
+
+/* ---------- Feed preview: your next post on top of your recent ones (3:4 grid tiles) ---------- */
+if(!state.feedCover) state.feedCover='scene';
+chips($('feedCoverChips'),[['scene','This scene'],['clean','Carousel first slide']],'feedCover');
+$('feedCoverChips').querySelectorAll('.chip').forEach(b=>{ const o=b.onclick; b.onclick=()=>{ o(); feedRender(); }; });
+function feedDB(){ return new Promise((res,rej)=>{ const r=indexedDB.open('NowhingnessFeed',1); r.onupgradeneeded=()=>r.result.createObjectStore('posts',{keyPath:'id'}); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); }
+async function feedAll(){ try{ const db=await feedDB(); return await new Promise(res=>{ const q=db.transaction('posts').objectStore('posts').getAll(); q.onsuccess=()=>res((q.result||[]).sort((a,b)=>b.order-a.order)); q.onerror=()=>res([]); }); }catch(e){ return []; } }
+async function feedPut(items){ const db=await feedDB(); await new Promise((res,rej)=>{ const t=db.transaction('posts','readwrite'); const st=t.objectStore('posts'); items.forEach(i=>st.put(i)); t.oncomplete=res; t.onerror=()=>rej(t.error); }); }
+async function feedDel(id){ const db=await feedDB(); await new Promise(res=>{ const t=db.transaction('posts','readwrite'); t.objectStore('posts').delete(id); t.oncomplete=res; t.onerror=res; }); }
+// shrink to a 3:4-friendly thumbnail so the store stays small
+function feedThumb(src,w,h){ const s=Math.min(1,600/Math.max(w,h)); const c=document.createElement('canvas'); c.width=Math.round(w*s); c.height=Math.round(h*s); c.getContext('2d').drawImage(src,0,0,c.width,c.height); return new Promise(r=>c.toBlob(r,'image/jpeg',0.85)); }
+let feedSel=null, feedUrls=[];
+function feedNextUpdate(c){ c=c||$('feedNext'); if(!c||!ART) return; PREVIEW=true; try{ render(c,state.feedCover==='clean'?'clean':state.scene,state.format,520); }finally{ PREVIEW=false; } }
+async function feedRender(){
+  const g=$('feedGrid'); if(!g || !$('feedGrid').closest('section').classList.contains('on')) return;
+  $('feedPosted').disabled=!ART;
+  const posts=await feedAll();
+  feedUrls.forEach(u=>URL.revokeObjectURL(u)); feedUrls=[]; g.innerHTML='';
+  const next=document.createElement('div'); next.className='feed-tile';
+  if(ART){ const c=document.createElement('canvas'); c.id='feedNext'; next.appendChild(c); feedNextUpdate(c); }
+  else { next.classList.add('empty-t'); next.textContent='Pick art first'; }
+  const tag=document.createElement('span'); tag.className='tag'; tag.textContent='Next'; next.appendChild(tag); g.appendChild(next);
+  posts.slice(0,11).forEach((p,i)=>{
+    const t=document.createElement('button'); t.className='feed-tile'+(feedSel===p.id?' sel':''); t.setAttribute('aria-label','Post '+(i+1));
+    const im=new Image(); const u=URL.createObjectURL(p.blob); feedUrls.push(u); im.src=u; im.alt=''; t.appendChild(im);
+    t.onclick=(e)=>{ if(e.target.closest('.feed-tools')) return; feedSel=feedSel===p.id?null:p.id; feedRender(); };
+    if(feedSel===p.id){
+      const tools=document.createElement('div'); tools.className='feed-tools';
+      const mk=(txt,lbl,f)=>{ const b=document.createElement('button'); b.textContent=txt; b.setAttribute('aria-label',lbl); b.onclick=f; tools.appendChild(b); return b; };
+      const swap=async(j)=>{ const a=posts[i], b=posts[j]; if(!b) return; const o=a.order; a.order=b.order; b.order=o; await feedPut([a,b]); feedRender(); };
+      mk('◀','Move earlier',()=>swap(i-1));
+      let arm=0; const del=mk('✕','Remove',async()=>{ if(Date.now()-arm>2500){ arm=Date.now(); del.textContent='Sure?'; return; } await feedDel(p.id); feedSel=null; feedRender(); toast('Removed from the grid'); });
+      mk('▶','Move later',()=>swap(i+1));
+      t.appendChild(tools);
+    }
+    g.appendChild(t);
+  });
+  const shown=1+Math.min(11,posts.length), total=Math.max(9,Math.ceil(shown/3)*3);
+  for(let k=shown;k<total;k++){ const e=document.createElement('div'); e.className='feed-tile empty-t'; e.textContent=(k===1)?'Your posts':''; g.appendChild(e); }
+}
+$('feedAdd').onclick=()=>$('feedFile').click();
+$('feedFile').onchange=async e=>{
+  const files=[...e.target.files]; e.target.value=''; if(!files.length) return;
+  $('busyText').textContent='Adding '+files.length+' post'+(files.length>1?'s':'')+'…'; busy(true);
+  try{
+    const posts=await feedAll(); let base=posts.length?Math.min(...posts.map(p=>p.order)):Date.now();
+    // you pick newest first; put them under anything already in the grid, in that order
+    const items=[];
+    for(const f of files){ try{ const bmp=await createImageBitmap(f); const blob=await feedThumb(bmp,bmp.width,bmp.height); bmp.close&&bmp.close(); items.push({id:'p'+Date.now()+Math.random().toString(36).slice(2,6),order:--base,blob}); }catch(err){ console.warn('feed add',err); } }
+    await feedPut(items); toast('Added '+items.length+' to the grid');
+  }catch(err){ toast('Could not add those images'); console.warn(err); }
+  busy(false); $('busyText').textContent='Rendering…'; feedRender();
+};
+$('feedPosted').onclick=async()=>{
+  if(!ART) return;
+  const c=render(document.createElement('canvas'),state.feedCover==='clean'?'clean':state.scene,state.format,900);
+  const blob=await feedThumb(c,c.width,c.height); await feedPut([{id:'p'+Date.now(),order:Date.now(),blob}]);
+  toast('Added to the top of your grid'); feedRender();
+};
 /* ---------- AI titles with Google Gemini (optional, user's own free key, stored only on this device) ---------- */
 const GEMINI_MODELS=['gemini-flash-latest','gemini-2.5-flash']; let GEMINI_WAIT=30000;
 // Ask Google which models this key can use, newest Flash first (models get retired, so don't hard-code them)
