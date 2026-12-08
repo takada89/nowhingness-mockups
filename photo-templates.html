@@ -1524,6 +1524,60 @@
         return Q.map(p => ({ x: Math.max(0, Math.min(1, p.x / w)), y: Math.max(0, Math.min(1, p.y / h)) }));
       }
 
+
+      // Put each side on the edge of the glass. Walking out from the flat screen, a curved
+      // glass edge darkens or brightens smoothly for a while before the phone's outline:
+      // the art runs over it to that outline. A sharp line right away is a bezel or frame
+      // border: the art stops before it instead of covering the border.
+      function fitGlassEdges(cornersNorm, img, isLineQuad) {
+        if (!isLineQuad) return cornersNorm;
+        const { w, h, lum } = getDetailMap(img);
+        const P = cornersNorm.map(c => ({ x: c.x * w, y: c.y * h }));
+        const cx = (P[0].x + P[1].x + P[2].x + P[3].x) / 4, cy = (P[0].y + P[1].y + P[2].y + P[3].y) / 4;
+        const Lm = (x, y) => { const xi = Math.round(x), yi = Math.round(y); return (xi < 1 || yi < 1 || xi >= w - 1 || yi >= h - 1) ? NaN : (lum[yi * w + xi] * 2 + lum[yi * w + xi - 1] + lum[yi * w + xi + 1] + lum[(yi - 1) * w + xi] + lum[(yi + 1) * w + xi]) / 6; };
+        const lines = []; let moved = false;
+        for (let e = 0; e < 4; e++) {
+          const A = P[e], B = P[(e + 1) % 4], O = P[(e + 2) % 4], dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy) || 1;
+          let nx = -dy / L, ny = dx / L; if ((cx - (A.x + B.x) / 2) * nx + (cy - (A.y + B.y) / 2) * ny > 0) { nx = -nx; ny = -ny; } // n points outward
+          const depth = Math.abs((O.x - A.x) * nx + (O.y - A.y) * ny), W = Math.max(8, Math.round(depth * 0.045));
+          const keep = lineFromPoints(A, B), pts = [];
+          for (let k = 0; k < 40; k++) {
+            const t = 0.12 + 0.76 * k / 39, bx = A.x + dx * t, by = A.y + dy * t;
+            const ux = dx / L * 1.5, uy = dy / L * 1.5;
+            const at = d => { const a = Lm(bx + nx * d, by + ny * d), b = Lm(bx + nx * d + ux, by + ny * d + uy), c = Lm(bx + nx * d - ux, by + ny * d - uy); return (a + b + c) / 3; };
+            const prof = []; for (let d = -2 * W; d <= W; d++) prof.push(at(d));
+            if (prof.some(v => v !== v)) continue;
+            const v = d => prof[d + 2 * W];
+            const face = []; for (let d = -2 * W; d <= -W; d++) face.push(v(d));
+            face.sort((a, b) => a - b); const F = face[face.length >> 1];
+            const sd = Math.sqrt(face.reduce((s2, x) => s2 + (x - F) * (x - F), 0) / face.length);
+            if (sd > 4) continue;
+            const tol = Math.max(3, sd * 3);
+            let kd = null; for (let d = -W; d <= W; d++) if (Math.abs(v(d) - F) > tol) { kd = d; break; }
+            if (kd === null) continue;
+            const sgn = Math.sign(v(kd) - F);
+            let ke = kd; while (ke < W) { const st = (v(ke + 1) - v(ke)) * sgn; if (st < -1 || st > 6) break; ke++; }
+            const ramp = ke - kd;
+            pts.push({ x: bx + nx * (ramp >= Math.max(5, depth * 0.012) ? ke : kd - 1), y: by + ny * (ramp >= Math.max(5, depth * 0.012) ? ke : kd - 1) });
+          }
+          if (pts.length < 20) { lines.push(keep); continue; }
+          let best = null, bestN = 0;
+          for (let i = 0; i < pts.length; i++) for (let j = i + 5; j < pts.length; j += 2) {
+            const Lc = lineFromPoints(pts[i], pts[j]); let n = 0;
+            for (const p of pts) if (Math.abs(Lc.a * p.x + Lc.b * p.y + Lc.c) <= 1.5) n++;
+            if (n > bestN) { bestN = n; best = Lc; }
+          }
+          if (!best || bestN < pts.length * 0.55) { lines.push(keep); continue; }
+          const fit = fitLineTLS(pts.filter(p => Math.abs(best.a * p.x + best.b * p.y + best.c) <= 1.5));
+          lines.push(fit); moved = true;
+        }
+        if (!moved) return cornersNorm;
+        const Q = [intersectLines(lines[3], lines[0]), intersectLines(lines[0], lines[1]), intersectLines(lines[1], lines[2]), intersectLines(lines[2], lines[3])];
+        if (Q.some(p => !p) || !quadAnglesValid(Q, 30, 150)) return cornersNorm;
+        const ar = polyAreaPts(Q) / polyAreaPts(P); if (ar < 0.85 || ar > 1.15) return cornersNorm;
+        return Q.map(p => ({ x: Math.max(0, Math.min(1, p.x / w)), y: Math.max(0, Math.min(1, p.y / h)) }));
+      }
+
       // Finds every screen-like quad in the photo (cached per image). Works on
       // phones lying flat, at angles, in hands: tries dark/bright masks at several
       // levels and fills holes so icons, photos or fingers inside a screen don't break it.
@@ -1982,7 +2036,7 @@
           const grown = growToBezel(refined.corners, img);
           if (grown !== refined.corners) refined.corners = refineQuadToScreen(grown, img, false, true).corners;
           refined.corners = maybeShrinkToScreenLine(refined.corners, img);
-          refined.corners = trimBusySides(refined.corners, img, item.lineQuad);
+          refined.corners = fitGlassEdges(trimBusySides(refined.corners, img, item.lineQuad), img, item.lineQuad);
           return { corners: refined.corners, estimatedRadius: refined.estimatedRadius, snappedEdges: refined.snappedEdges, score: item.score };
         });
       }
@@ -2027,7 +2081,7 @@
         const r = refineQuadToScreen(q.map(p => ({ x: p.x / w, y: p.y / h })), img, false, true);
         const grown = growToBezel(r.corners, img);
         if (grown !== r.corners) r.corners = refineQuadToScreen(grown, img, false, true).corners;
-        r.corners = trimBusySides(maybeShrinkToScreenLine(r.corners, img), img, pick.lq);
+        r.corners = fitGlassEdges(trimBusySides(maybeShrinkToScreenLine(r.corners, img), img, pick.lq), img, pick.lq);
         return { ...r, snappedEdges: 4, fromDetect: true };
       }
       function lineSnap(cornersNorm, img) {
