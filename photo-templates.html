@@ -1479,12 +1479,12 @@
           if (r > 95 && g > 40 && b > 20 && r > g && r > b && r - g > 15 && Math.max(r, g, b) - Math.min(r, g, b) > 15 && g > b * 0.9) skin[i] = 1;
         }
 
-        const mag = new Float32Array(size), hist = new Uint32Array(256);
+        const mag = new Float32Array(size), hist = new Uint32Array(256), gxA = new Float32Array(size), gyA = new Float32Array(size);
         for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
           const idx = y * w + x;
           const gx = -blur[idx - w - 1] + blur[idx - w + 1] - 2 * blur[idx - 1] + 2 * blur[idx + 1] - blur[idx + w - 1] + blur[idx + w + 1];
           const gy = -blur[idx - w - 1] - 2 * blur[idx - w] - blur[idx - w + 1] + blur[idx + w - 1] + 2 * blur[idx + w] + blur[idx + w + 1];
-          const m = Math.hypot(gx, gy) * 0.25; mag[idx] = m; hist[Math.min(255, m | 0)]++;
+          const m = Math.hypot(gx, gy) * 0.25; mag[idx] = m; gxA[idx] = gx; gyA[idx] = gy; hist[Math.min(255, m | 0)]++;
         }
         const edgeAt = (frac) => { let acc = 0; for (let b = 255; b >= 8; b--) { acc += hist[b]; if (acc >= size * frac) return Math.max(10, b); } return 18; };
         const edgeThresh = edgeAt(0.13);
@@ -1659,6 +1659,122 @@
             extractFromMask(lo); extractFromMask(hi);
           }
         }
+        // Straight-line quads: find long straight edges (Hough), pair them into four-sided
+        // shapes and keep the ones whose sides really are edges and whose inside is smooth.
+        // Catches blank screens in clay / dark renders where light and dark regions leak
+        // into each other (same tone as the table, lighting gradients across the screen).
+        (function lineQuads() {
+          const NT = 180, diagL = Math.ceil(Math.hypot(w, h)), NR = diagL * 2 + 1;
+          const acc = new Float32Array(NT * NR), cosT = new Float32Array(NT), sinT = new Float32Array(NT);
+          for (let t = 0; t < NT; t++) { cosT[t] = Math.cos(t * Math.PI / NT); sinT[t] = Math.sin(t * Math.PI / NT); }
+          const eT = Math.max(5, edgeThresh * 0.5);
+          // only straight-edge pixels vote: gradient direction must agree across a 5x5
+          // patch (perforated / dotted textures and small round details drop out)
+          const coh = new Float32Array(size);
+          {
+            const jxx = new Float32Array(size), jyy = new Float32Array(size), jxy = new Float32Array(size);
+            for (let i = 0; i < size; i++) { const a = gxA[i], b = gyA[i]; jxx[i] = a * a; jyy[i] = b * b; jxy[i] = a * b; }
+            const box = (arr) => { const t = new Float32Array(size), o = new Float32Array(size);
+              for (let y = 0; y < h; y++) { let s = 0; for (let x = 0; x < w; x++) { s += arr[y * w + x]; if (x >= 5) s -= arr[y * w + x - 5]; t[y * w + Math.max(0, x - 2)] = s; } }
+              for (let x = 0; x < w; x++) { let s = 0; for (let y = 0; y < h; y++) { s += t[y * w + x]; if (y >= 5) s -= t[(y - 5) * w + x]; o[Math.max(0, y - 2) * w + x] = s; } }
+              return o; };
+            const A = box(jxx), B = box(jyy), C = box(jxy);
+            for (let i = 0; i < size; i++) { const tr = A[i] + B[i]; coh[i] = tr > 1e-6 ? Math.sqrt((A[i] - B[i]) ** 2 + 4 * C[i] * C[i]) / tr : 0; }
+          }
+          for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
+            const i = y * w + x; if (mag[i] < eT || coh[i] < 0.85) continue;
+            let tg = Math.round(((Math.atan2(gyA[i], gxA[i]) + Math.PI) % Math.PI) / Math.PI * NT) % NT;
+            const wgt = Math.min(1, mag[i] / (eT * 3));
+            for (let d = -3; d <= 3; d++) {
+              const t = (tg + d + NT) % NT, r = Math.round(x * cosT[t] + y * sinT[t]) + diagL;
+              acc[t * NR + r] += wgt;
+            }
+          }
+          // peaks
+          const minVotes = Math.max(12, Math.min(w, h) * 0.08), peaks = [];
+          for (let t = 0; t < NT; t++) for (let r = 1; r < NR - 1; r++) {
+            const v = acc[t * NR + r]; if (v < minVotes) continue;
+            let isMax = true;
+            for (let dt = -3; dt <= 3 && isMax; dt++) for (let dr = -4; dr <= 4; dr++) {
+              if (!dt && !dr) continue; const tt = (t + dt + NT) % NT, rr = dt + t < 0 || dt + t >= NT ? NR - 1 - (r + dr) : r + dr;
+              if (rr < 0 || rr >= NR) continue; const u = acc[tt * NR + rr];
+              if (u > v || (u === v && (dt < 0 || (dt === 0 && dr < 0)))) { isMax = false; break; }
+            }
+            if (isMax) peaks.push({ t, r: r - diagL, v });
+          }
+          peaks.sort((a, b) => b.v - a.v);
+          const lines = peaks.slice(0, 56).map(p => ({ a: cosT[p.t], b: sinT[p.t], c: -p.r, th: p.t }));
+          const angDiff = (p, q) => { const d = Math.abs(p.th - q.th) % NT; return Math.min(d, NT - d); };
+          // pairs of roughly parallel lines (perspective can tilt them up to ~30 degrees)
+          const pairs = [];
+          for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) {
+            const L1 = lines[i], L2 = lines[j]; if (angDiff(L1, L2) > 30) continue;
+            const sep = Math.abs((L1.a * w / 2 + L1.b * h / 2 + L1.c) - (L2.a * w / 2 + L2.b * h / 2 + L2.c) * Math.sign(L1.a * L2.a + L1.b * L2.b));
+            if (sep < Math.min(w, h) * 0.06) continue;
+            pairs.push([L1, L2]);
+          }
+          const sideCov = (A, B) => { // share of points on A->B lying on an edge running that way
+            const dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L; let hit = 0, n = 0;
+            for (let s = 0; s < 30; s++) {
+              const t = 0.08 + 0.84 * s / 29; let best = 0;
+              for (let d = -1; d <= 1; d++) {
+                const x = Math.round(A.x + dx * t + nx * d), y = Math.round(A.y + dy * t + ny * d);
+                if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) continue;
+                const i = y * w + x, g = Math.abs(gxA[i] * nx + gyA[i] * ny) * 0.25; if (g > best) best = g;
+              }
+              n++; if (best >= edgeThresh * 0.55) hit++;
+            }
+            return hit / n;
+          };
+          const tried = new Set();
+          for (let p = 0; p < pairs.length; p++) for (let q = p + 1; q < pairs.length; q++) {
+            const [a1, a2] = pairs[p], [b1, b2] = pairs[q];
+            if (a1 === b1 || a1 === b2 || a2 === b1 || a2 === b2) continue;
+            const mA = angDiff(a1, b1), mB = angDiff(a2, b2); if (Math.min(mA, mB, angDiff(a1, b2), angDiff(a2, b1)) < 40) continue;
+            const key = [a1, a2, b1, b2].map(l => lines.indexOf(l)).sort((x, y) => x - y).join(','); if (tried.has(key)) continue; tried.add(key);
+            const raw = [intersectLines(a1, b1), intersectLines(b1, a2), intersectLines(a2, b2), intersectLines(b2, a1)];
+            if (raw.some(c => !c || c.x < -2 || c.y < -2 || c.x > w + 1 || c.y > h + 1)) continue;
+            const quad = orderCorners(raw);
+            if (!quadAnglesValid(quad, 34, 146)) continue;
+            const area = polyAreaPts(quad); if (area < minArea || area > maxArea) continue;
+            const sd = [0, 1, 2, 3].map(e => Math.hypot(quad[(e + 1) % 4].x - quad[e].x, quad[(e + 1) % 4].y - quad[e].y));
+            if (Math.max(sd[0], sd[2]) / Math.min(sd[0], sd[2]) > 2.5 || Math.max(sd[1], sd[3]) / Math.min(sd[1], sd[3]) > 2.5) continue;
+            if (Math.max(...sd) / Math.min(...sd) > 4) continue;
+            const cov = [0, 1, 2, 3].map(e => sideCov(quad[e], quad[(e + 1) % 4]));
+            const minC = Math.min(...cov), meanC = (cov[0] + cov[1] + cov[2] + cov[3]) / 4;
+            if (minC < 0.5 || meanC < 0.7) continue;
+            // smooth inside (blank screen): almost no edges on a dense inner grid, so a quad
+            // that also swallows the phone's side or shadow (an edge runs through it) is out
+            const bil = (s, t) => ({ x: (1 - s) * (1 - t) * quad[0].x + s * (1 - t) * quad[1].x + s * t * quad[2].x + (1 - s) * t * quad[3].x,
+                                     y: (1 - s) * (1 - t) * quad[0].y + s * (1 - t) * quad[1].y + s * t * quad[2].y + (1 - s) * t * quad[3].y });
+            let busyPts = 0, ns = 0;
+            for (let u = 1; u < 25; u++) for (let v = 1; v < 25; v++) {
+              const pt = bil(0.03 + 0.94 * u / 25, 0.03 + 0.94 * v / 25), i = Math.round(pt.y) * w + Math.round(pt.x);
+              ns++; if (mag[i] >= edgeThresh * 0.7) busyPts++;
+            }
+            const smooth = 1 - busyPts / ns; if (smooth < 0.975) continue;
+            // each side separates two different tones (inside vs just outside)
+            let sidesOk = 0;
+            for (let e = 0; e < 4; e++) {
+              const A = quad[e], B = quad[(e + 1) % 4], dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy) || 1;
+              let nx = -dy / L, ny = dx / L; const qc = bil(0.5, 0.5);
+              if ((qc.x - (A.x + B.x) / 2) * nx + (qc.y - (A.y + B.y) / 2) * ny < 0) { nx = -nx; ny = -ny; }
+              let k = 0;
+              for (let s2 = 0; s2 < 20; s2++) {
+                const t = 0.1 + 0.8 * s2 / 19, x = A.x + dx * t, y = A.y + dy * t;
+                const xi = Math.round(x + nx * 2.5), yi = Math.round(y + ny * 2.5), xo = Math.round(x - nx * 2.5), yo = Math.round(y - ny * 2.5);
+                if (xo < 0 || yo < 0 || xo >= w || yo >= h) continue;
+                if (Math.abs(blur[yi * w + xi] - blur[yo * w + xo]) >= 5) k++;
+              }
+              if (k >= 10) sidesOk++;
+            }
+            if (sidesOk < 4) continue;
+            const cx = (quad[0].x + quad[1].x + quad[2].x + quad[3].x) / 4, cy = (quad[0].y + quad[1].y + quad[2].y + quad[3].y) / 4;
+            const xs = quad.map(c => c.x), ys = quad.map(c => c.y);
+            candidates.push({ quad, area, cx, cy, lineQuad: true, bbox: { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) },
+              score: Math.min(1, 0.55 * meanC + 0.25 * minC + 0.2 * smooth + 0.04) });
+          }
+        })();
         cachedQuadCands = { imgRef: img, list: candidates, w, h, blur };
         return cachedQuadCands;
       }
@@ -1750,7 +1866,7 @@
             const ri = c => c.ring || (c.ring = ringInfo(c.quad, blur, w, h));
             // inner wins when its surroundings look like a screen border at least as well
             const innerWins = (inn, out) => ri(inn).border && (ri(inn).dark || !ri(out).dark);
-            if (cand.area < k.area * 0.97 && cand.area > k.area * 0.45 && cand.score > k.score - 0.15 && isConcentricInset(cand.quad, k.quad, gap(k.quad))) { if (innerWins(cand, k)) kept[i] = cand; }
+            if (cand.area < k.area * 0.97 && cand.area > k.area * 0.45 && cand.score > k.score - 0.08 && isConcentricInset(cand.quad, k.quad, gap(k.quad))) { if (innerWins(cand, k)) kept[i] = cand; }
             else if (k.area < cand.area * 0.97 && k.area > cand.area * 0.45 && isConcentricInset(k.quad, cand.quad, gap(cand.quad))) { if (!innerWins(k, cand)) kept[i] = cand; }
             break;
           }
@@ -1761,7 +1877,27 @@
 
       function detectFramesInImage(img) {
         const { list, w, h, blur } = findQuadCandidates(img);
-        const kept = pickScreens(list, w, h, blur).sort((a, b) => b.score - a.score).slice(0, 6).sort((a, b) => a.cx - b.cx);
+        let kept = pickScreens(list, w, h, blur).sort((a, b) => b.score - a.score);
+        // with at least one clean screen, drop rough outlines and tiny leftovers
+        // (flat bits of the table or a dark gap read as extra screens)
+        const clean = kept.filter(k => k.score >= 0.92);
+        if (clean.length) { const big = Math.max(...clean.map(k => k.area)); kept = clean.filter(k => k.area >= big * 0.18); }
+        // a flat patch glued to a screen's side (its shadow, the table edge next to it) isn't
+        // another screen: drop straight-line quads that share a side with a better one
+        const sharesSide = (q, r) => {
+          for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+            const A = q[i], B = q[(i + 1) % 4], C = r[j], D = r[(j + 1) % 4];
+            const L = Math.hypot(D.x - C.x, D.y - C.y) || 1, ux = (D.x - C.x) / L, uy = (D.y - C.y) / L;
+            const dist = p => Math.abs((p.x - C.x) * uy - (p.y - C.y) * ux);
+            if (dist(A) > 3 || dist(B) > 3) continue;
+            const ta = (A.x - C.x) * ux + (A.y - C.y) * uy, tb = (B.x - C.x) * ux + (B.y - C.y) * uy;
+            const ov = Math.min(Math.max(ta, tb), L) - Math.max(Math.min(ta, tb), 0);
+            if (ov > Math.min(L, Math.hypot(B.x - A.x, B.y - A.y)) * 0.5) return true;
+          }
+          return false;
+        };
+        kept = kept.filter((k, idx) => !(k.lineQuad && kept.slice(0, idx).some(o => sharesSide(k.quad, o.quad))));
+        kept = kept.slice(0, 6).sort((a, b) => a.cx - b.cx);
         return kept.map(item => {
           const clean = item.score >= 0.92;
           const refined = refineQuadToScreen(item.quad.map(p => ({ x: p.x / w, y: p.y / h })), img, !clean, clean);
