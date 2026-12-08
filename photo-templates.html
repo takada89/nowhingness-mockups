@@ -235,7 +235,7 @@
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[11px] font-semibold text-indigo-300 truncate" id="selected-frame-label">Selected: Screen 1</span>
                 <div class="flex items-center gap-2 shrink-0">
-                  <button id="btn-fit-frame" title="Magnetically snap & fit selected frame to nearest screen edges" class="px-2 py-1 rounded-lg text-[10px] font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 transition flex items-center gap-1">
+                  <button id="btn-fit-frame" title="Fit the selected screen exactly to the nearest phone screen" class="px-2 py-1 rounded-lg text-[10px] font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 transition flex items-center gap-1">
                     <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" /></svg>
                     <span>Snap to edges</span>
                   </button>
@@ -1180,13 +1180,15 @@
         return true;
       }
 
-      function refineQuadToScreen(cornersNorm, img, wideSearch = false) {
+      function refineQuadToScreen(cornersNorm, img, wideSearch = false, tight = false) {
         const { w, h, blur, gx, gy } = getHighResGradientMap(img);
         let P = cornersNorm.map(c => ({ x: c.x * w, y: c.y * h }));
         const origP = P.map(p => ({ x: p.x, y: p.y }));
         const origArea = polyAreaPts(origP);
         const diag = Math.hypot(origP[2].x - origP[0].x, origP[2].y - origP[0].y);
-        const passRadii = wideSearch ? [Math.min(44, Math.max(18, Math.round(diag * 0.08))), 10] : [Math.min(24, Math.max(10, Math.round(diag * 0.04))), 7];
+        // tight: the quad already sits on an outline found by detection, so only polish it
+        // (a wide search would jump from the screen edge to the phone's outer edge).
+        const passRadii = tight ? [Math.max(4, Math.round(Math.max(w, h) / 160)), 3] : wideSearch ? [Math.min(80, Math.max(18, Math.round(diag * 0.1))), Math.min(40, Math.max(12, Math.round(diag * 0.05))), 8] : [Math.min(24, Math.max(10, Math.round(diag * 0.04))), 7];
         let totalSnappedEdges = 0;
 
         for (let pass = 0; pass < passRadii.length; pass++) {
@@ -1250,7 +1252,7 @@
 
             if (bestInliers.length >= 6) {
               const tlsLine = fitLineTLS(bestInliers);
-              if (Math.abs(tlsLine.a * fallbackLine.a + tlsLine.b * fallbackLine.b) >= 0.97) { fittedLines.push(tlsLine); snappedThisPass++; }
+              if (Math.abs(tlsLine.a * fallbackLine.a + tlsLine.b * fallbackLine.b) >= (wideSearch && pass === 0 ? 0.93 : 0.97)) { fittedLines.push(tlsLine); snappedThisPass++; }
               else fittedLines.push(fallbackLine);
             } else { fittedLines.push(fallbackLine); }
           }
@@ -1262,7 +1264,7 @@
           if (nextP.every(p => p && p.x >= -w * 0.05 && p.x <= w * 1.05 && p.y >= -h * 0.05 && p.y <= h * 1.05)) {
             const newArea = polyAreaPts(nextP), maxShift = Math.max(40, diag * (wideSearch ? 0.22 : 0.12));
             if (nextP.every((p, idx) => Math.hypot(p.x - origP[idx].x, p.y - origP[idx].y) <= maxShift) &&
-                quadAnglesValid(nextP) && newArea > origArea * 0.55 && newArea < origArea * 1.65) {
+                quadAnglesValid(nextP, 28, 152) && newArea > origArea * 0.55 && newArea < origArea * 1.65) {
               P = nextP; totalSnappedEdges = snappedThisPass;
             }
           }
@@ -1300,23 +1302,115 @@
       // =========================================================================
       // 6. AUTOMATIC MULTI-FRAME DETECTION ENGINE
       // =========================================================================
-      function detectFramesInImage(img) {
+      // How well a quad sits on real edges: share of points along each side that sit on a
+      // strong edge running the same way (0..1, weakest side counts double).
+      function quadEdgeScore(cornersNorm, img) {
+        const { w, h, gx, gy } = getHighResGradientMap(img);
+        const P = cornersNorm.map(c => ({ x: c.x * w, y: c.y * h }));
+        const fr = [];
+        for (let e = 0; e < 4; e++) {
+          const A = P[e], B = P[(e + 1) % 4], dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy) || 1;
+          const nx = -dy / L, ny = dx / L; let hits = 0, n = 0;
+          for (let s = 0; s < 40; s++) {
+            const t = 0.1 + 0.8 * s / 39, bx = A.x + dx * t, by = A.y + dy * t; let best = 0;
+            for (let d = -2; d <= 2; d++) {
+              const px = Math.round(bx + d * nx), py = Math.round(by + d * ny);
+              if (px < 1 || py < 1 || px >= w - 1 || py >= h - 1) continue;
+              const i = py * w + px, g = Math.abs(gx[i] * nx + gy[i] * ny); if (g > best) best = g;
+            }
+            n++; if (best >= 9) hits++;
+          }
+          fr.push(hits / n);
+        }
+        const mean = (fr[0] + fr[1] + fr[2] + fr[3]) / 4, min = Math.min(...fr);
+        return (mean * 2 + min) / 3;
+      }
+      // A coloured bar along a screen edge (status bar, app header) can make detection stop
+      // short of the real edge. Push each side out across any non-dark band until it meets
+      // the dark screen border, so the whole display is covered.
+      function growToBezel(cornersNorm, img) {
+        const { w, h, blur } = getHighResGradientMap(img);
+        const P = cornersNorm.map(c => ({ x: c.x * w, y: c.y * h }));
+        const lum = (x, y) => { const xi = Math.round(x), yi = Math.round(y); return (xi < 0 || yi < 0 || xi >= w || yi >= h) ? -1 : blur[yi * w + xi]; };
+        const cx = (P[0].x + P[1].x + P[2].x + P[3].x) / 4, cy = (P[0].y + P[1].y + P[2].y + P[3].y) / 4;
+        const shifts = [0, 0, 0, 0];
+        for (let e = 0; e < 4; e++) {
+          const A = P[e], B = P[(e + 1) % 4], O = P[(e + 2) % 4], dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy) || 1;
+          let nx = -dy / L, ny = dx / L;
+          const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2;
+          if ((cx - mx) * nx + (cy - my) * ny > 0) { nx = -nx; ny = -ny; } // outward
+          const depth = Math.abs((O.x - A.x) * nx + (O.y - A.y) * ny); // distance to the opposite side
+          const maxD = Math.round(depth * 0.12); if (maxD < 4) continue;
+          // average profile across the middle of the side
+          const prof = [];
+          let inside = 0, ni = 0;
+          for (let s = 0; s < 24; s++) {
+            const t = 0.2 + 0.6 * s / 23, bx = A.x + dx * t, by = A.y + dy * t;
+            for (let d = 3; d <= 10; d++) { const v = lum(bx - nx * d, by - ny * d); if (v >= 0) { inside += v; ni++; } }
+          }
+          inside /= Math.max(1, ni);
+          for (let d = 0; d <= maxD; d++) {
+            let sum = 0, n = 0;
+            for (let s = 0; s < 24; s++) { const t = 0.2 + 0.6 * s / 23, v = lum(A.x + dx * t + nx * d, A.y + dy * t + ny * d); if (v >= 0) { sum += v; n++; } }
+            prof.push(n ? sum / n : -1);
+          }
+          const darkLvl = Math.min(70, inside * 0.5);
+          if (inside < 60) continue;               // dark screen: nothing to tell apart
+          // already at the border?
+          if (prof[1] <= darkLvl || prof[2] <= darkLvl) continue;
+          let hit = -1;
+          for (let d = 3; d < prof.length - 2; d++) if (prof[d] <= darkLvl && prof[d + 1] <= darkLvl && prof[d + 2] <= darkLvl) { hit = d; break; }
+          if (hit < 0) continue;
+          // the band we cross must look like screen content, not the phone body:
+          // it has to sit inside a dark border on the far side, which we just found.
+          let edgeD = hit; // step back to the steepest drop
+          let bestDrop = 0; for (let d = Math.max(1, hit - 3); d <= hit; d++) { const drop = prof[d - 1] - prof[d + 1 < prof.length ? d + 1 : d]; if (drop > bestDrop) { bestDrop = drop; edgeD = d; } }
+          shifts[e] = edgeD;
+        }
+        if (shifts.every(s => s === 0)) return cornersNorm;
+        const lines = [];
+        for (let e = 0; e < 4; e++) {
+          const A = P[e], B = P[(e + 1) % 4], dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy) || 1;
+          let nx = -dy / L, ny = dx / L; const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2;
+          if ((cx - mx) * nx + (cy - my) * ny > 0) { nx = -nx; ny = -ny; }
+          lines.push(lineFromPoints({ x: A.x + nx * shifts[e], y: A.y + ny * shifts[e] }, { x: B.x + nx * shifts[e], y: B.y + ny * shifts[e] }));
+        }
+        const Q = [intersectLines(lines[3], lines[0]), intersectLines(lines[0], lines[1]), intersectLines(lines[1], lines[2]), intersectLines(lines[2], lines[3])];
+        if (Q.some(p => !p)) return cornersNorm;
+        return Q.map(p => ({ x: Math.max(0, Math.min(1, p.x / w)), y: Math.max(0, Math.min(1, p.y / h)) }));
+      }
+
+      // Finds every screen-like quad in the photo (cached per image). Works on
+      // phones lying flat, at angles, in hands: tries dark/bright masks at several
+      // levels and fills holes so icons, photos or fingers inside a screen don't break it.
+      let cachedQuadCands = { imgRef: null, list: null, w: 0, h: 0 };
+      function findQuadCandidates(img) {
+        if (cachedQuadCands.imgRef === img && cachedQuadCands.list) return cachedQuadCands;
         const srcW = img.naturalWidth || img.width, srcH = img.naturalHeight || img.height;
-        const scale = Math.min(1, 420 / Math.max(srcW, srcH));
+        const scale = Math.min(1, 480 / Math.max(srcW, srcH));
         const w = Math.max(64, Math.round(srcW * scale)), h = Math.max(64, Math.round(srcH * scale));
         const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
         const ctx = cv.getContext('2d', { willReadFrequently: true });
         ctx.drawImage(img, 0, 0, w, h);
         const data = ctx.getImageData(0, 0, w, h).data;
 
-        const size = w * h, gray = new Float32Array(size); let sumGray = 0;
+        const size = w * h, gray = new Float32Array(size), lumHist = new Uint32Array(256); let sumGray = 0;
         for (let i = 0; i < size; i++) { const g = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2]; gray[i] = g; sumGray += g; }
         const meanGray = sumGray / size;
-
         const blur = new Float32Array(size);
         for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
           const idx = y * w + x;
           blur[idx] = (gray[idx - w - 1] + 2 * gray[idx - w] + gray[idx - w + 1] + 2 * gray[idx - 1] + 4 * gray[idx] + 2 * gray[idx + 1] + gray[idx + w - 1] + 2 * gray[idx + w] + gray[idx + w + 1]) * 0.0625;
+        }
+        for (let x = 0; x < w; x++) { blur[x] = gray[x]; blur[size - w + x] = gray[size - w + x]; }
+        for (let y = 0; y < h; y++) { blur[y * w] = gray[y * w]; blur[y * w + w - 1] = gray[y * w + w - 1]; }
+        for (let i = 0; i < size; i++) lumHist[Math.max(0, Math.min(255, blur[i] | 0))]++;
+        // Skin (fingers, thumbs over the screen edge) is left out of every mask, so a hand
+        // only bites a notch out of a screen instead of merging it with the background.
+        const skin = new Uint8Array(size);
+        for (let i = 0; i < size; i++) {
+          const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2];
+          if (r > 95 && g > 40 && b > 20 && r > g && r > b && r - g > 15 && Math.max(r, g, b) - Math.min(r, g, b) > 15 && g > b * 0.9) skin[i] = 1;
         }
 
         const mag = new Float32Array(size), hist = new Uint32Array(256);
@@ -1326,20 +1420,19 @@
           const gy = -blur[idx - w - 1] - 2 * blur[idx - w] - blur[idx - w + 1] + blur[idx + w - 1] + 2 * blur[idx + w] + blur[idx + w + 1];
           const m = Math.hypot(gx, gy) * 0.25; mag[idx] = m; hist[Math.min(255, m | 0)]++;
         }
+        const edgeAt = (frac) => { let acc = 0; for (let b = 255; b >= 8; b--) { acc += hist[b]; if (acc >= size * frac) return Math.max(10, b); } return 18; };
+        const edgeThresh = edgeAt(0.13);
 
-        let acc = 0, edgeThresh = 18;
-        for (let b = 255; b >= 8; b--) { acc += hist[b]; if (acc >= size * 0.13) { edgeThresh = Math.max(10, b); break; } }
-
-        const maskEdge = new Uint8Array(size), edgeDilated = new Uint8Array(size);
-        for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
-          const idx = y * w + x;
-          if (mag[idx] >= edgeThresh) edgeDilated[idx] = edgeDilated[idx - 1] = edgeDilated[idx + 1] = edgeDilated[idx - w] = edgeDilated[idx + w] = 1;
+        // Otsu level for the luminance split
+        let otsu = 128; {
+          let sumAll = 0; for (let i = 0; i < 256; i++) sumAll += i * lumHist[i];
+          let wB = 0, sumB = 0, best = -1;
+          for (let t = 0; t < 256; t++) {
+            wB += lumHist[t]; if (!wB) continue; const wF = size - wB; if (!wF) break;
+            sumB += t * lumHist[t]; const mB = sumB / wB, mF = (sumAll - sumB) / wF, v = wB * wF * (mB - mF) * (mB - mF);
+            if (v > best) { best = v; otsu = t; }
+          }
         }
-        for (let i = 0; i < size; i++) maskEdge[i] = edgeDilated[i] ? 0 : 1;
-        const maskDark = new Uint8Array(size), darkThresh = Math.max(28, Math.min(62, meanGray * 0.62));
-        for (let i = 0; i < size; i++) if (blur[i] < darkThresh) maskDark[i] = 1;
-        const maskBright = new Uint8Array(size), brightThresh = Math.min(238, Math.max(185, meanGray + 52));
-        for (let i = 0; i < size; i++) if (blur[i] > brightThresh) maskBright[i] = 1;
 
         function convexHull(points) {
           if (points.length <= 3) return points.slice();
@@ -1363,6 +1456,31 @@
           }
           return pts;
         }
+        // Straighten the quad: fit a line to the boundary points along each side
+        // (skipping the rounded corners) and intersect, so corners land where the edges meet.
+        function fitQuadToBoundary(quad0, boundary) {
+          let quad = quad0;
+          const side = i => Math.hypot(quad0[(i + 1) % 4].x - quad0[i].x, quad0[(i + 1) % 4].y - quad0[i].y);
+          const minSide = Math.min(side(0), side(1), side(2), side(3));
+          for (const tolK of [0.24, 0.05]) {
+          const lines = [];
+          for (let e = 0; e < 4; e++) {
+            const A = quad[e], B = quad[(e + 1) % 4], dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy) || 1;
+            const nx = -dy / L, ny = dx / L, tol = Math.max(2, minSide * tolK), pts = [];
+            for (const p of boundary) {
+              const t = ((p.x - A.x) * dx + (p.y - A.y) * dy) / (L * L);
+              if (t < 0.15 || t > 0.85) continue;
+              if (Math.abs((p.x - A.x) * nx + (p.y - A.y) * ny) <= tol) pts.push(p);
+            }
+            lines.push(pts.length >= 8 ? fitLineTLS(pts) : lineFromPoints(A, B));
+          }
+          const q = [intersectLines(lines[3], lines[0]), intersectLines(lines[0], lines[1]), intersectLines(lines[1], lines[2]), intersectLines(lines[2], lines[3])];
+          if (q.some(p => !p)) return quad;
+          for (let i = 0; i < 4; i++) if (Math.hypot(q[i].x - quad0[i].x, q[i].y - quad0[i].y) > Math.max(6, minSide * 0.35)) return quad;
+          quad = q;
+          }
+          return quad;
+        }
         function orderCorners(pts) {
           const cx = (pts[0].x + pts[1].x + pts[2].x + pts[3].x) * 0.25, cy = (pts[0].y + pts[1].y + pts[2].y + pts[3].y) * 0.25;
           const sorted = pts.slice().sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
@@ -1371,9 +1489,9 @@
           return [sorted[tlIdx], sorted[(tlIdx + 1) % 4], sorted[(tlIdx + 2) % 4], sorted[(tlIdx + 3) % 4]];
         }
         function measureEdgeSupport(q) {
-          let hits = 0, total = 0, strengthSum = 0; const steps = 20, minHit = Math.max(8, edgeThresh * 0.6);
+          let hits = 0, total = 0, strengthSum = 0, minSideCov = 1; const steps = 20, minHit = Math.max(8, edgeThresh * 0.6);
           for (let e = 0; e < 4; e++) {
-            const a = q[e], b = q[(e + 1) % 4];
+            const a = q[e], b = q[(e + 1) % 4]; let sideHits = 0;
             for (let s = 1; s < steps; s++) {
               const t = s / steps, px = Math.round(a.x + (b.x - a.x) * t), py = Math.round(a.y + (b.y - a.y) * t);
               let best = 0;
@@ -1384,79 +1502,251 @@
                   const m = mag[yy * w + xx]; if (m > best) best = m;
                 }
               }
-              if (best >= minHit) hits++; strengthSum += best; total++;
+              if (best >= minHit) { hits++; sideHits++; } strengthSum += best; total++;
             }
+            minSideCov = Math.min(minSideCov, sideHits / (steps - 1));
           }
-          return { coverage: hits / total, strength: strengthSum / total };
+          return { coverage: hits / total, strength: strengthSum / total, minSide: minSideCov };
         }
-
-        const candidates = [], minArea = size * 0.015, maxArea = size * 0.72;
-        function extractFromMask(mask, sourceType) {
-          const visited = new Uint8Array(size), queue = new Int32Array(size);
+        const queue = new Int32Array(size), gq = new Int32Array(size);
+        const candidates = [], minArea = size * 0.012, maxArea = size * 0.8, visited = new Uint8Array(size);
+        // Label each region; holes inside it (icons, text, fingers, glare) are filled
+        // locally so the region's outline is what gets fitted.
+        function extractFromMask(mask) {
+          visited.fill(0);
           for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
             const startIdx = y * w + x; if (!mask[startIdx] || visited[startIdx]) continue;
-            let head = 0, tail = 0, count = 0, borderTouches = 0; const boundary = [];
+            let head = 0, tail = 0, borderTouches = 0, x0 = x, x1 = x, y0 = y, y1 = y;
             queue[tail++] = startIdx; visited[startIdx] = 1;
             while (head < tail) {
-              const cur = queue[head++], cx = cur % w, cy = (cur - cx) / w; count++;
+              const cur = queue[head++], cx = cur % w, cy = (cur - cx) / w;
+              if (cx < x0) x0 = cx; if (cx > x1) x1 = cx; if (cy < y0) y0 = cy; if (cy > y1) y1 = cy;
               if (cx <= 1 || cx >= w - 2 || cy <= 1 || cy >= h - 2) borderTouches++;
-              let isBoundary = false;
-              const neighbors = [cur - 1, cur + 1, cur - w, cur + w];
-              for (let k = 0; k < 4; k++) {
-                const nIdx = neighbors[k];
-                if (nIdx < 0 || nIdx >= size || !mask[nIdx]) isBoundary = true;
-                else if (!visited[nIdx]) { visited[nIdx] = 1; queue[tail++] = nIdx; }
-              }
-              if (isBoundary) boundary.push({ x: cx, y: cy });
+              if (cx > 0 && mask[cur - 1] && !visited[cur - 1]) { visited[cur - 1] = 1; queue[tail++] = cur - 1; }
+              if (cx < w - 1 && mask[cur + 1] && !visited[cur + 1]) { visited[cur + 1] = 1; queue[tail++] = cur + 1; }
+              if (cur >= w && mask[cur - w] && !visited[cur - w]) { visited[cur - w] = 1; queue[tail++] = cur - w; }
+              if (cur < size - w && mask[cur + w] && !visited[cur + w]) { visited[cur + w] = 1; queue[tail++] = cur + w; }
             }
-            if (count < minArea || count > maxArea || borderTouches > (w + h) * 0.14 || boundary.length < 24) continue;
-            const hull = convexHull(boundary); if (hull.length < 4) continue;
-            const quad = orderCorners(reduceHullToQuad(hull)); if (!quadAnglesValid(quad, 45, 135)) continue;
+            const bw = x1 - x0 + 3, bh = y1 - y0 + 3;
+            if (bw * bh < minArea || tail > maxArea || borderTouches > (w + h) * 0.14) continue;
+            // local grid: 1 = region, 2 = outside (reached from the frame), 0 = hole
+            const grid = new Uint8Array(bw * bh);
+            for (let i = 0; i < tail; i++) { const p = queue[i], px = p % w, py = (p - px) / w; grid[(py - y0 + 1) * bw + (px - x0 + 1)] = 1; }
+            let gh = 0, gt = 0;
+            const push = (i) => { if (grid[i] === 0) { grid[i] = 2; gq[gt++] = i; } };
+            for (let i = 0; i < bw; i++) { push(i); push((bh - 1) * bw + i); }
+            for (let j = 0; j < bh; j++) { push(j * bw); push(j * bw + bw - 1); }
+            while (gh < gt) {
+              const cur = gq[gh++], cx = cur % bw;
+              if (cx > 0) push(cur - 1); if (cx < bw - 1) push(cur + 1);
+              if (cur >= bw) push(cur - bw); if (cur < bw * (bh - 1)) push(cur + bw);
+            }
+            const count = bw * bh - gt, boundary = [];
+            for (let j = 1; j < bh - 1; j++) for (let i = 1; i < bw - 1; i++) {
+              const k = j * bw + i; if (grid[k] === 2) continue;
+              if (grid[k - 1] === 2 || grid[k + 1] === 2 || grid[k - bw] === 2 || grid[k + bw] === 2) boundary.push({ x: i - 1 + x0, y: j - 1 + y0 });
+            }
+            if (count < minArea || count > maxArea || boundary.length < 24) continue;
+            const hull = convexHull(boundary.slice()); if (hull.length < 4) continue;
+            let quad = orderCorners(reduceHullToQuad(hull));
+            quad = orderCorners(fitQuadToBoundary(quad, boundary));
+            if (!quadAnglesValid(quad, 28, 152)) continue;
             const qArea = polyAreaPts(quad); if (qArea < minArea || qArea > maxArea) continue;
-            const fillRatio = count / qArea; if (fillRatio < (sourceType === 'edge' ? 0.72 : 0.76) || fillRatio > 1.15) continue;
-            const edgeInfo = measureEdgeSupport(quad); if (edgeInfo.coverage < 0.45) continue;
+            const s0 = Math.hypot(quad[1].x - quad[0].x, quad[1].y - quad[0].y), s1 = Math.hypot(quad[2].x - quad[1].x, quad[2].y - quad[1].y);
+            const s2 = Math.hypot(quad[3].x - quad[2].x, quad[3].y - quad[2].y), s3 = Math.hypot(quad[0].x - quad[3].x, quad[0].y - quad[3].y);
+            if (Math.max(s0, s1, s2, s3) / Math.max(1, Math.min(s0, s1, s2, s3)) > 6) continue;
+            // opposite sides of a real screen stay within ~2.5x of each other even in steep perspective
+            if (Math.max(s0, s2) / Math.max(1, Math.min(s0, s2)) > 2.5 || Math.max(s1, s3) / Math.max(1, Math.min(s1, s3)) > 2.5) continue;
+            const fillRatio = count / qArea; if (fillRatio < 0.8 || fillRatio > 1.12) continue;
+            const edgeInfo = measureEdgeSupport(quad); if (edgeInfo.coverage < 0.5 || edgeInfo.minSide < 0.2) continue;
             const cx = (quad[0].x + quad[1].x + quad[2].x + quad[3].x) * 0.25, cy = (quad[0].y + quad[1].y + quad[2].y + quad[3].y) * 0.25;
             const xs = quad.map(p => p.x), ys = quad.map(p => p.y);
-            candidates.push({ quad, area: qArea, cx, cy, bbox: { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) }, score: Math.min(1, fillRatio) * 0.42 + edgeInfo.coverage * 0.43 + Math.min(1, edgeInfo.strength / 65) * 0.15 });
+            candidates.push({ quad, area: qArea, cx, cy, bbox: { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) }, score: Math.min(1, fillRatio) * 0.4 + edgeInfo.coverage * 0.45 + Math.min(1, edgeInfo.strength / 65) * 0.15 });
           }
         }
-        extractFromMask(maskEdge, 'edge'); extractFromMask(maskDark, 'dark'); extractFromMask(maskBright, 'bright');
 
-        const pointInQuad = (px, py, q) => {
-          let sign = 0;
-          for (let i = 0; i < 4; i++) {
-            const a = q[i], b = q[(i + 1) % 4], cross = (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x);
-            if (Math.abs(cross) < 1e-6) continue;
-            const s = cross > 0 ? 1 : -1; if (sign === 0) sign = s; else if (sign !== s) return false;
+        // Edge-free regions (flat screens / flat bezels)
+        for (const frac of [0.13, 0.22]) {
+          const t = frac === 0.13 ? edgeThresh : edgeAt(frac), dil = new Uint8Array(size);
+          for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+            const idx = y * w + x;
+            if (mag[idx] >= t) dil[idx] = dil[idx - 1] = dil[idx + 1] = dil[idx - w] = dil[idx + w] = 1;
           }
-          return true;
-        };
+          const m = new Uint8Array(size); for (let i = 0; i < size; i++) m[i] = dil[i] ? 0 : 1;
+          extractFromMask(m);
+        }
+        // Dark and bright regions at several levels, holes filled
+        const levels = new Set([otsu, Math.round(Math.max(28, Math.min(62, meanGray * 0.62))), 40, 70, 110, 160, Math.round(Math.min(238, Math.max(185, meanGray + 52)))]);
+        for (const t of levels) {
+          const lo = new Uint8Array(size), hi = new Uint8Array(size);
+          for (let i = 0; i < size; i++) { if (blur[i] < t) lo[i] = 1; else hi[i] = 1; }
+          extractFromMask(lo); extractFromMask(hi);
+        }
+        // A hand in the photo: run again with skin left out of the masks, so a thumb over the
+        // edge only bites a notch out of the screen instead of joining it to the background.
+        let skinCount = 0; for (let i = 0; i < size; i++) skinCount += skin[i];
+        if (skinCount > size * 0.003 && skinCount < size * 0.3) {
+          for (const t of new Set([otsu, 40, 70, 110])) {
+            const lo = new Uint8Array(size), hi = new Uint8Array(size);
+            for (let i = 0; i < size; i++) { if (skin[i]) continue; if (blur[i] < t) lo[i] = 1; else hi[i] = 1; }
+            extractFromMask(lo); extractFromMask(hi);
+          }
+        }
+        cachedQuadCands = { imgRef: img, list: candidates, w, h, blur };
+        return cachedQuadCands;
+      }
+
+      const quadCenter = q => ({ x: (q[0].x + q[1].x + q[2].x + q[3].x) / 4, y: (q[0].y + q[1].y + q[2].y + q[3].y) / 4 });
+      function pointInQuad(px, py, q) {
+        let sign = 0;
+        for (let i = 0; i < 4; i++) {
+          const a = q[i], b = q[(i + 1) % 4], cross = (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x);
+          if (Math.abs(cross) < 1e-6) continue;
+          const s = cross > 0 ? 1 : -1; if (sign === 0) sign = s; else if (sign !== s) return false;
+        }
+        return true;
+      }
+      // Is `inner` a ring-inset of `outer` (inside it with a gap on all four sides)?
+      // That is how a screen sits inside a bezel and a bezel inside a phone body.
+      function isConcentricInset(inner, outer, minGap) {
+        for (let i = 0; i < 4; i++) {
+          const a = inner[i], b = inner[(i + 1) % 4], mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+          if (!pointInQuad(mx, my, outer)) return false;
+          let d = Infinity;
+          for (let j = 0; j < 4; j++) {
+            const p = outer[j], q = outer[(j + 1) % 4], dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy) || 1;
+            d = Math.min(d, Math.abs((mx - p.x) * dy - (my - p.y) * dx) / L);
+          }
+          if (d < minGap) return false;
+        }
+        return true;
+      }
+      // Picks the corner order: top edge is the short side for portrait art (long for
+      // landscape), and the one that sits highest in the photo, so art stands upright.
+      function orientQuadForArt(corners, imgW, imgH, wantPortrait) {
+        const len = (a, b) => Math.hypot((b.x - a.x) * imgW, (b.y - a.y) * imgH);
+        // keep clockwise winding (screen space, y down)
+        let area2 = 0; for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; area2 += corners[i].x * corners[j].y - corners[j].x * corners[i].y; }
+        const cw = area2 > 0 ? corners : [corners[0], corners[3], corners[2], corners[1]];
+        const sA = (len(cw[0], cw[1]) + len(cw[2], cw[3])) / 2, sB = (len(cw[1], cw[2]) + len(cw[3], cw[0])) / 2;
+        const st = (sA <= sB) === wantPortrait ? [0, 2] : [1, 3];
+        let bestS = st[0], bestY = Infinity;
+        for (const s of st) { const y = (cw[s].y + cw[(s + 1) % 4].y) / 2; if (y < bestY) { bestY = y; bestS = s; } }
+        return [0, 1, 2, 3].map(i => cw[(bestS + i) % 4]);
+      }
+      // Looks at the band just outside a quad. A screen is ringed by its dark glass border;
+      // a bezel or phone rim is plain; busy picture content on 2+ sides means the quad is
+      // only part of the screen; a plain lighter band (status bar, app header) means the
+      // quad stopped short of the real screen edge.
+      function ringInfo(q, blur, w, h) {
+        const cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4, cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
+        let busy = 0, dark = 0;
+        for (let e = 0; e < 4; e++) {
+          const A = q[e], B = q[(e + 1) % 4], dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy) || 1;
+          let nx = -dy / L, ny = dx / L; if ((cx - (A.x + B.x) / 2) * nx + (cy - (A.y + B.y) / 2) * ny > 0) { nx = -nx; ny = -ny; }
+          let sum = 0, sum2 = 0, n = 0, dsum = 0;
+          for (let s = 0; s < 24; s++) {
+            const t = 0.15 + 0.7 * s / 23; let dmin = 255;
+            for (let o = 1; o <= 3; o++) {
+              const x = Math.round(A.x + dx * t + nx * o), y = Math.round(A.y + dy * t + ny * o);
+              if (x < 0 || y < 0 || x >= w || y >= h) continue;
+              const v = blur[y * w + x]; if (v < dmin) dmin = v;
+              if (o === 2) { sum += v; sum2 += v * v; n++; }
+            }
+            dsum += dmin;
+          }
+          if (!n) continue;
+          const mean = sum / n, sd = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+          if (mean > 60 && sd > 20) busy++;
+          if (dsum / 24 < 60) dark++;
+        }
+        return { border: busy < 2, dark: dark === 4 };
+      }
+      // Keeps one quad per screen: when quads nest (phone body > glass > screen), keep the
+      // innermost ring-inset one, so art lands on the display, not on the bezel.
+      function pickScreens(cands, w, h, blur) {
+        const sorted = cands.slice().sort((a, b) => b.score - a.score), kept = [];
         const bboxIoU = (a, b) => {
           const ix = Math.max(0, Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX));
           const iy = Math.max(0, Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY));
           const inter = ix * iy; if (inter <= 0) return 0;
           return inter / ((a.maxX - a.minX) * (a.maxY - a.minY) + (b.maxX - b.minX) * (b.maxY - b.minY) - inter);
         };
-
-        candidates.sort((a, b) => b.score - a.score);
-        const kept = [];
-        for (const cand of candidates) {
-          let replaced = false, dominated = false;
+        for (const cand of sorted) {
+          let handled = false;
           for (let i = 0; i < kept.length; i++) {
-            const k = kept[i], candInsideK = pointInQuad(cand.cx, cand.cy, k.quad);
-            if (bboxIoU(cand.bbox, k.bbox) > 0.35 || candInsideK || pointInQuad(k.cx, k.cy, cand.quad)) {
-              if (candInsideK && cand.area < k.area * 0.96 && cand.area > k.area * 0.52 && cand.score > k.score - 0.12) { kept[i] = cand; replaced = true; }
-              dominated = true; break;
-            }
+            const k = kept[i];
+            const overlap = bboxIoU(cand.bbox, k.bbox) > 0.35 || pointInQuad(cand.cx, cand.cy, k.quad) || pointInQuad(k.cx, k.cy, cand.quad);
+            if (!overlap) continue;
+            handled = true;
+            const gap = q => Math.max(1.2, Math.min(polyAreaPts(q) ** 0.5 * 0.006, 4));
+            const ri = c => c.ring || (c.ring = ringInfo(c.quad, blur, w, h));
+            // inner wins when its surroundings look like a screen border at least as well
+            const innerWins = (inn, out) => ri(inn).border && (ri(inn).dark || !ri(out).dark);
+            if (cand.area < k.area * 0.97 && cand.area > k.area * 0.45 && cand.score > k.score - 0.15 && isConcentricInset(cand.quad, k.quad, gap(k.quad))) { if (innerWins(cand, k)) kept[i] = cand; }
+            else if (k.area < cand.area * 0.97 && k.area > cand.area * 0.45 && isConcentricInset(k.quad, cand.quad, gap(cand.quad))) { if (!innerWins(k, cand)) kept[i] = cand; }
+            break;
           }
-          if (!dominated && !replaced) kept.push(cand);
+          if (!handled) kept.push(cand);
         }
+        return kept;
+      }
 
-        kept.sort((a, b) => a.cx - b.cx);
-        return kept.slice(0, 6).map(item => {
-          const refined = refineQuadToScreen(item.quad.map(p => ({ x: p.x / w, y: p.y / h })), img, false);
+      function detectFramesInImage(img) {
+        const { list, w, h, blur } = findQuadCandidates(img);
+        const kept = pickScreens(list, w, h, blur).sort((a, b) => b.score - a.score).slice(0, 6).sort((a, b) => a.cx - b.cx);
+        return kept.map(item => {
+          const clean = item.score >= 0.92;
+          const refined = refineQuadToScreen(item.quad.map(p => ({ x: p.x / w, y: p.y / h })), img, !clean, clean);
+          const grown = growToBezel(refined.corners, img);
+          if (grown !== refined.corners) refined.corners = refineQuadToScreen(grown, img, false, true).corners;
           return { corners: refined.corners, estimatedRadius: refined.estimatedRadius, snappedEdges: refined.snappedEdges, score: item.score };
         });
+      }
+
+      // Snap: first look for a detected screen that matches where the pins are
+      // (keeps the user's corner order), else fit edges around the pins.
+      function snapQuadToScreen(cornersNorm, img) {
+        const fromCand = snapToCandidate(cornersNorm, img, 0.22);
+        if (fromCand) return fromCand;
+        const r = lineSnap(cornersNorm, img);
+        if (r.snappedEdges >= 2) { const again = snapToCandidate(r.corners, img, 0.1); if (again) return again; }
+        return r;
+      }
+      function snapToCandidate(cornersNorm, img, tolK) {
+        const { list, w, h, blur } = findQuadCandidates(img);
+        const U = cornersNorm.map(c => ({ x: c.x * w, y: c.y * h }));
+        const diag = Math.max(Math.hypot(U[2].x - U[0].x, U[2].y - U[0].y), Math.hypot(U[3].x - U[1].x, U[3].y - U[1].y));
+        const match = (q) => { // best cyclic/reversed alignment to the user's corners
+          let best = { d: Infinity, q: null };
+          for (const rev of [false, true]) for (let s = 0; s < 4; s++) {
+            const o = [0, 1, 2, 3].map(i => q[rev ? (s - i + 8) % 4 : (s + i) % 4]);
+            let d = 0; for (let i = 0; i < 4; i++) d += Math.hypot(o[i].x - U[i].x, o[i].y - U[i].y);
+            if (d / 4 < best.d) best = { d: d / 4, q: o };
+          }
+          return best;
+        };
+        let pick = null;
+        // same choice as Find screens: one quad per screen, the display rather than the body
+        for (const c of pickScreens(list.filter(c => c.score >= 0.92), w, h, blur)) {
+          const m = match(c.quad); if (m.d > diag * tolK) continue;
+          const sc = m.d / diag - c.score * 0.08;
+          if (!pick || sc < pick.sc) pick = { sc, q: m.q };
+        }
+        if (!pick) return null;
+        const q = pick.q;
+        const r = refineQuadToScreen(q.map(p => ({ x: p.x / w, y: p.y / h })), img, false, true);
+        const grown = growToBezel(r.corners, img);
+        if (grown !== r.corners) r.corners = refineQuadToScreen(grown, img, false, true).corners;
+        return { ...r, snappedEdges: 4, fromDetect: true };
+      }
+      function lineSnap(cornersNorm, img) {
+        const r = refineQuadToScreen(cornersNorm, img, true);
+        if (r.snappedEdges >= 2) {
+          const grown = growToBezel(r.corners, img);
+          if (grown !== r.corners) r.corners = refineQuadToScreen(grown, img, false, true).corners;
+        }
+        return r;
       }
 
       // =========================================================================
@@ -1494,15 +1784,21 @@
         updateBackgroundTexture(); syncAllUI(); renderWebGL();
         showToast(`Added "${frame.name}" — place roughly on screen & click Snap to Screen`, 'info');
       }
+      // Corner order for a detected screen: upright for the art's shape (portrait art goes
+      // along the phone's long side, even when the phone lies sideways in the photo).
+      function orientDetected(corners) {
+        const art = HANDOFF_IMG, wantPortrait = art ? (art.naturalHeight || art.height) >= (art.naturalWidth || art.width) : true;
+        return orientQuadForArt(corners, state.baseWidth, state.baseHeight, wantPortrait);
+      }
       function snapActiveFrameToScreen() {
         const frame = getActiveFrame(); if (!frame || !state.baseImg) return;
-        const res = refineQuadToScreen(frame.corners, state.baseImg, true);
+        const res = snapQuadToScreen(frame.corners, state.baseImg);
         if (res.snappedEdges >= 2) {
           frame.corners = res.corners;
           if (res.estimatedRadius !== null) frame.cornerRadius = Number(res.estimatedRadius.toFixed(2));
           syncAllUI(); renderWebGL();
-          showToast(`Snapped "${frame.name}" (${res.snappedEdges}/4 edges) — adjust Bezel Inset if needed`, 'success');
-        } else { showToast('No strong screen edges nearby — move pins closer to bezel and retry', 'error'); }
+          showToast(res.fromDetect ? `Snapped "${frame.name}" to the screen` : `Snapped "${frame.name}" (${res.snappedEdges}/4 edges) — check the corners`, 'success');
+        } else { showToast('No clear screen edges near the pins — drag them closer to the screen corners and try again', 'error'); }
       }
       function deleteFrameAt(idx) {
         if (state.frames.length <= 1) { showToast('Keep at least 1 frame', 'error'); return; }
@@ -1521,13 +1817,14 @@
         if (!state.baseImg) return;
         const detected = detectFramesInImage(state.baseImg);
         if (detected.length === 0) {
-          if (!silentFallback) showToast('No screens auto-detected — drag pins manually & click Snap to Screen', 'error');
+          if (!silentFallback) showToast('No screen found — drag the pink corners near the screen corners, then tap Snap to edges', 'error');
           else if (state.frames.length === 0) addManualFrame();
           return;
         }
         const prevScreens = state.frames.map(f => ({ img: f.screenImg, key: f.sampleKey }));
         clearAllFrames();
         detected.forEach((d, idx) => {
+          d.corners = orientDetected(d.corners);
           const isPortrait = getScreenQuadAspect(d.corners) < 0.75, prev = prevScreens[idx];
           const rad = d.estimatedRadius !== null ? Number(d.estimatedRadius.toFixed(2)) : (isPortrait ? 0.07 : 0.02);
           state.frames.push(createFrameObj({
@@ -2041,20 +2338,23 @@
               maskCanvas.width = state.baseWidth; maskCanvas.height = state.baseHeight; maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height); state.maskUndoStack = [];
               uploadTexture(texBase, state.baseImg); uploadTexture(texMask, maskCanvas);
               sampleBaseBgColor(state.baseImg);
-
+              showToast('Finding screens…', 'info');
+              setTimeout(() => {
               const detected = detectFramesInImage(img); clearAllFrames();
               if (detected.length > 0) {
                 detected.forEach((d, idx) => {
+                  d.corners = orientDetected(d.corners);
                   const isPortrait = getScreenQuadAspect(d.corners) < 0.75;
                   const rad = d.estimatedRadius !== null ? Number(d.estimatedRadius.toFixed(2)) : (isPortrait ? 0.07 : 0.02);
                   state.frames.push(createFrameObj({ name: `Screen ${idx + 1}`, corners: d.corners, cornerRadius: rad, inset: 0, cutoutType: isPortrait ? 1 : 0 }));
                 });
                 showToast(`Detected & fitted ${detected.length} screen${detected.length > 1 ? 's' : ''}!`, 'success');
               } else {
-                state.frames.push(createFrameObj({ name: 'Frame 1', corners: [{ x: 0.30, y: 0.18 }, { x: 0.70, y: 0.18 }, { x: 0.70, y: 0.82 }, { x: 0.30, y: 0.82 }] }));
-                showToast('Could not auto-detect — drag pins near the screen & click Snap to Screen!', 'info');
+                state.frames.push(createFrameObj({ name: 'Screen 1', corners: [{ x: 0.30, y: 0.18 }, { x: 0.70, y: 0.18 }, { x: 0.70, y: 0.82 }, { x: 0.30, y: 0.82 }] }));
+                showToast('No screen found — drag the pink corners near the screen corners, then tap Snap to edges', 'info');
               }
               state.activeFrameIndex = 0; updateBackgroundTexture(); syncAllUI(); resizeStage();
+              }, 30);
             };
             img.src = ev.target.result;
           };
@@ -2069,7 +2369,7 @@
           });
         });
 
-        document.getElementById('btn-auto-detect').addEventListener('click', () => runAutoDetect(false));
+        document.getElementById('btn-auto-detect').addEventListener('click', () => { showToast('Finding screens…', 'info'); setTimeout(() => runAutoDetect(false), 30); });
         document.getElementById('btn-add-frame').addEventListener('click', addManualFrame);
         document.getElementById('btn-fit-frame').addEventListener('click', snapActiveFrameToScreen);
 
