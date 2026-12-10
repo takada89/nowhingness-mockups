@@ -228,6 +228,7 @@
                   <span>+ Add screen</span>
                 </button>
               </div>
+              <button id="btn-tap-screen" style="width:100%" class="py-2 px-2.5 rounded-xl text-xs font-semibold bg-zinc-800 hover:bg-zinc-700 border border-white/10 text-zinc-100 transition flex items-center justify-center gap-1.5">👆 <span id="tap-screen-label">Tap a screen to fit it</span></button>
               <div id="frames-list" class="space-y-1.5 max-h-36 overflow-y-auto pr-0.5"></div>
             </div>
 
@@ -1785,6 +1786,93 @@
         return { x: (best.ci + 0.5) / Nu, y: (best.cj + 0.5) / Nv, r: best.r / Nv, score: best.score };
       }
 
+
+      // Grow a screen outward from a point inside it: every sample along each side walks out
+      // to the first edge, a robust line goes through those hits, and that repeats until the
+      // sides stop moving. Started at a few angles; works on blank, dark or white screens,
+      // busy backgrounds and steep angles as long as the screen itself is plain.
+      let cachedGrowMap = { imgRef: null };
+      function getGrowMap(img) {
+        if (cachedGrowMap.imgRef === img) return cachedGrowMap;
+        const srcW = img.naturalWidth || img.width, srcH = img.naturalHeight || img.height;
+        const sc = Math.min(1, 700 / Math.max(srcW, srcH)), w = Math.round(srcW * sc), h = Math.round(srcH * sc);
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        const ctx = cv.getContext('2d', { willReadFrequently: true }); ctx.drawImage(img, 0, 0, w, h);
+        const d = ctx.getImageData(0, 0, w, h).data, N = w * h, g = new Float32Array(N), b = new Float32Array(N), t = new Float32Array(N);
+        for (let i = 0; i < N; i++) g[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+        const pass = (src, dst) => {
+          for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; t[i] = ((x > 0 ? src[i - 1] : src[i]) + 2 * src[i] + (x < w - 1 ? src[i + 1] : src[i])) / 4; }
+          for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; dst[i] = ((y > 0 ? t[i - w] : t[i]) + 2 * t[i] + (y < h - 1 ? t[i + w] : t[i])) / 4; }
+        };
+        pass(g, b); pass(b, b);
+        cachedGrowMap = { imgRef: img, w, h, b };
+        return cachedGrowMap;
+      }
+      function growScreenOnce(M, px, py, angleDeg) {
+        const { w, h, b } = M, te = 1.6;
+        const L = (x, y) => { const x0 = Math.floor(x), y0 = Math.floor(y); if (x0 < 0 || y0 < 0 || x0 >= w - 1 || y0 >= h - 1) return NaN; const fx = x - x0, fy = y - y0, i = y0 * w + x0; return (b[i] * (1 - fx) + b[i + 1] * fx) * (1 - fy) + (b[i + w] * (1 - fx) + b[i + w + 1] * fx) * fy; };
+        const r0 = Math.min(w, h) * 0.03, an = angleDeg * Math.PI / 180, ca = Math.cos(an), sa = Math.sin(an);
+        let sides = [[0, -1], [1, 0], [0, 1], [-1, 0]].map(([a, c]) => { const nx = a * ca - c * sa, ny = a * sa + c * ca; return { nx, ny, off: nx * px + ny * py + r0, support: 0 }; });
+        const meet = (A, B) => { const det = A.nx * B.ny - B.nx * A.ny; if (Math.abs(det) < 1e-9) return null; return { x: (A.off * B.ny - B.off * A.ny) / det, y: (A.nx * B.off - B.nx * A.off) / det }; };
+        const corners = () => [meet(sides[3], sides[0]), meet(sides[0], sides[1]), meet(sides[1], sides[2]), meet(sides[2], sides[3])];
+        const maxD = Math.max(w, h), Mn = 48;
+        for (let round = 0; round < 8; round++) {
+          const C = corners(); if (C.some(p => !p || !isFinite(p.x) || !isFinite(p.y))) return null;
+          let moved = 0;
+          const next = sides.map((s, e) => {
+            const A = C[e], B = C[(e + 1) % 4], hits = [];
+            for (let k = 0; k < Mn; k++) {
+              const tt = 0.12 + 0.76 * k / (Mn - 1), x0 = A.x + (B.x - A.x) * tt, y0 = A.y + (B.y - A.y) * tt;
+              for (let dd = -3; dd < maxD; dd += 0.5) {
+                const x = x0 + s.nx * dd, y = y0 + s.ny * dd;
+                const a = L(x - s.nx * 1.5, y - s.ny * 1.5), c = L(x + s.nx * 1.5, y + s.ny * 1.5);
+                if (!(a === a && c === c)) break;
+                if (Math.abs(c - a) / 3 >= te) {
+                  let best = dd, bg = Math.abs(c - a);
+                  for (let q = dd + 0.5; q < dd + 3; q += 0.5) { const a2 = L(x0 + s.nx * (q - 1.5), y0 + s.ny * (q - 1.5)), c2 = L(x0 + s.nx * (q + 1.5), y0 + s.ny * (q + 1.5)); const g2 = Math.abs(c2 - a2); if (g2 > bg) { bg = g2; best = q; } else break; }
+                  hits.push({ x: x0 + s.nx * best, y: y0 + s.ny * best }); break;
+                }
+              }
+            }
+            if (hits.length < Mn * 0.3) return null;
+            let bestL = null, bestN = 0;
+            for (let i = 0; i < hits.length; i++) for (let j = i + 3; j < hits.length; j++) {
+              const dx = hits[j].x - hits[i].x, dy = hits[j].y - hits[i].y, len = Math.hypot(dx, dy) || 1; let nx = -dy / len, ny = dx / len;
+              if (nx * s.nx + ny * s.ny < 0) { nx = -nx; ny = -ny; }
+              if (nx * s.nx + ny * s.ny < 0.94) continue;
+              const off = nx * hits[i].x + ny * hits[i].y; let n = 0;
+              for (const p of hits) if (Math.abs(nx * p.x + ny * p.y - off) <= 1.2) n++;
+              if (n > bestN) { bestN = n; bestL = { nx, ny, off }; }
+            }
+            if (!bestL || bestN < Math.max(8, hits.length * 0.35)) return null;
+            const inl = hits.filter(p => Math.abs(bestL.nx * p.x + bestL.ny * p.y - bestL.off) <= 1.2);
+            const mx = inl.reduce((a, p) => a + p.x, 0) / inl.length, my = inl.reduce((a, p) => a + p.y, 0) / inl.length;
+            let sxx = 0, syy = 0, sxy = 0; for (const p of inl) { sxx += (p.x - mx) ** 2; syy += (p.y - my) ** 2; sxy += (p.x - mx) * (p.y - my); }
+            const th = 0.5 * Math.atan2(2 * sxy, sxx - syy); let nx = -Math.sin(th), ny = Math.cos(th); if (nx * s.nx + ny * s.ny < 0) { nx = -nx; ny = -ny; }
+            return { nx, ny, off: nx * mx + ny * my, support: bestN / Mn };
+          });
+          for (let e = 0; e < 4; e++) if (next[e]) { moved += Math.abs(next[e].off - sides[e].off); sides[e] = next[e]; }
+          if (moved < 0.5) break;
+        }
+        const C = corners();
+        if (C.some(p => !p || !isFinite(p.x)) || sides.some(s => !s.support)) return null;
+        if (!quadAnglesValid(C, 30, 150)) return null;
+        const area = polyAreaPts(C) / (w * h);
+        return { corners: C.map(p => ({ x: p.x / w, y: p.y / h })), support: sides.map(s => s.support), area };
+      }
+      // xN, yN in 0..1. Returns { corners, minSupport } or null.
+      function growScreenFrom(img, xN, yN) {
+        const M = getGrowMap(img), res = [];
+        for (let a = 0; a < 90; a += 15) { const r = growScreenOnce(M, xN * M.w, yN * M.h, a); if (r && Math.min(...r.support) >= 0.5 && r.area > 0.004) res.push(r); }
+        if (!res.length) return null;
+        // the same screen found from several starts: the tightest of the near-equal ones
+        // (a side that ran past a faint edge onto the next object makes the quad bigger)
+        const maxA = Math.max(...res.map(r => r.area));
+        const near = res.filter(r => r.area >= maxA * 0.85).sort((p, q) => p.area - q.area);
+        const pick = near[0];
+        return { corners: pick.corners, minSupport: Math.min(...pick.support), area: pick.area };
+      }
+
       // Finds every screen-like quad in the photo (cached per image). Works on
       // phones lying flat, at angles, in hands: tries dark/bright masks at several
       // levels and fills holes so icons, photos or fingers inside a screen don't break it.
@@ -2246,7 +2334,43 @@
           refined.corners = fitGlassEdges(trimBusySides(refined.corners, img, item.lineQuad), img, item.lineQuad);
           return { corners: refined.corners, estimatedRadius: refined.estimatedRadius, snappedEdges: refined.snappedEdges, score: item.score };
         });
-        return mergeDeviceScreens(found, img);
+        return mergeGrownScreens(mergeDeviceScreens(found, img), img);
+      }
+      // Grow screens from inside: from each found screen, the middle of the photo and the
+      // best plain areas. A grown screen replaces a found one that looks off (rough, or
+      // running into the photo's border) and fills in when nothing was found.
+      function mergeGrownScreens(found, img) {
+        const ctr = q => ({ x: (q[0].x + q[1].x + q[2].x + q[3].x) / 4, y: (q[0].y + q[1].y + q[2].y + q[3].y) / 4 });
+        const inside = (p, Q) => { let sgn = 0; for (let i = 0; i < 4; i++) { const A = Q[i], B = Q[(i + 1) % 4], c = (B.x - A.x) * (p.y - A.y) - (B.y - A.y) * (p.x - A.x); if (c === 0) continue; const s2 = Math.sign(c); if (sgn && s2 !== sgn) return false; sgn = s2; } return true; };
+        const areaN = q => Math.abs(q.reduce((a, p, i) => { const r = q[(i + 1) % 4]; return a + p.x * r.y - r.x * p.y; }, 0)) / 2;
+        const atBorder = q => q.some(p => p.x < 0.004 || p.y < 0.004 || p.x > 0.996 || p.y > 0.996);
+        const seeds = found.filter(f => !f.device).map(f => ctr(f.corners));
+        if (!found.length) {
+          seeds.push({ x: 0.5, y: 0.5 });
+          const { list, w, h } = findQuadCandidates(img);
+          list.filter(c => c.score >= 0.9).sort((a, b) => b.area - a.area).slice(0, 4).forEach(c => seeds.push({ x: c.cx / w, y: c.cy / h }));
+        }
+        const grown = [];
+        for (const sd of seeds) {
+          if (grown.some(g => inside(sd, g.corners))) continue;
+          const g = growScreenFrom(img, sd.x, sd.y);
+          if (!g || g.minSupport < 0.55 || atBorder(g.corners) || g.area < 0.015) continue;
+          const sl = [0, 1, 2, 3].map(e => Math.hypot(g.corners[(e + 1) % 4].x - g.corners[e].x, g.corners[(e + 1) % 4].y - g.corners[e].y));
+          const asp = Math.max(sl[0] + sl[2], sl[1] + sl[3]) / Math.max(1e-6, Math.min(sl[0] + sl[2], sl[1] + sl[3]));
+          if (asp > 3.2) continue;
+          grown.push(g);
+        }
+        if (!grown.length) return found;
+        const out = found.slice();
+        for (const g of grown) {
+          const hit = out.findIndex(f => inside(ctr(f.corners), g.corners) || inside(ctr(g.corners), f.corners));
+          if (hit < 0) { if (!found.length) out.push({ corners: g.corners, estimatedRadius: null, snappedEdges: 4, score: 0.9, grown: true }); continue; }
+          const f = out[hit];
+          if (f.device) continue;
+          const suspect = atBorder(f.corners) && areaN(g.corners) > areaN(f.corners) * 0.5;
+          if (suspect) out[hit] = { corners: g.corners, estimatedRadius: null, snappedEdges: 4, score: 0.9, grown: true };
+        }
+        return out;
       }
       // A phone cut out against a plain backdrop wins over anything found inside it (the
       // picture or buttons of the app on its screen).
@@ -2271,6 +2395,20 @@
         const fromCand = snapToCandidate(cornersNorm, img, 0.22);
         const pinDist = q => q.reduce((a, p, i) => a + Math.hypot(p.x - cornersNorm[i].x, p.y - cornersNorm[i].y), 0);
         if (dev && (!fromCand || pinDist(dev.corners) < pinDist(fromCand.corners) * 0.7)) return dev;
+        const candAtBorder = fromCand && fromCand.corners.some(p => p.x < 0.004 || p.y < 0.004 || p.x > 0.996 || p.y > 0.996);
+        if (fromCand && !candAtBorder) return fromCand;
+        // grow from the middle of the pins: a plain screen inside them is fitted exactly
+        { const c0 = { x: cornersNorm.reduce((a, p) => a + p.x, 0) / 4, y: cornersNorm.reduce((a, p) => a + p.y, 0) / 4 };
+          const g = growScreenFrom(img, c0.x, c0.y);
+          if (g && g.minSupport >= 0.55) {
+            const diag = Math.max(Math.hypot(cornersNorm[2].x - cornersNorm[0].x, cornersNorm[2].y - cornersNorm[0].y), Math.hypot(cornersNorm[3].x - cornersNorm[1].x, cornersNorm[3].y - cornersNorm[1].y));
+            let best = null;
+            for (const rev of [false, true]) for (let s2 = 0; s2 < 4; s2++) {
+              const o = [0, 1, 2, 3].map(i => g.corners[rev ? (s2 - i + 8) % 4 : (s2 + i) % 4]);
+              const dd = pinDist(o) / 4; if (!best || dd < best.d) best = { d: dd, q: o };
+            }
+            if (best.d <= diag * 0.15) return { corners: best.q.map(p => ({ ...p })), snappedEdges: 4, estimatedRadius: null, fromDetect: true };
+          } }
         if (fromCand) return fromCand;
         const r = lineSnap(cornersNorm, img);
         // a rougher outline (light phone, clay render) wins if it sits closer to the pins
@@ -2413,7 +2551,7 @@
         if (!state.baseImg) return;
         const detected = detectFramesInImage(state.baseImg);
         if (detected.length === 0) {
-          if (!silentFallback) showToast('No screen found — drag the pink corners near the screen corners, then tap Snap to edges', 'error');
+          if (!silentFallback) showToast('No screen found. Tap "👆 Tap a screen", then tap the screen in the photo', 'error');
           else if (state.frames.length === 0) addManualFrame();
           return;
         }
@@ -2636,7 +2774,7 @@
         const rect = stageWrapper.getBoundingClientRect();
         const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
         const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-        frame.corners[activePinIdx] = { x: nx, y: ny };
+        frame.corners[activePinIdx] = { x: nx, y: ny }; frame.userMoved = true;
         updatePinsAndWireframe(); renderWebGL(); renderLoupe(e.clientX, e.clientY, nx, ny);
       }
       function renderLoupe(clientX, clientY, nx, ny) {
@@ -2667,7 +2805,46 @@
         }
         lastMaskPt = { x, y }; uploadTexture(texMask, maskCanvas); renderWebGL();
       }
+      // Tap a screen: grow a screen from the tapped point and put the selected (or a new)
+      // frame on it
+      function setTapMode(on) {
+        state.tapMode = !!on;
+        document.getElementById('tap-screen-label').textContent = on ? 'Now tap the screen in the photo…' : 'Tap a screen to fit it';
+        document.getElementById('btn-tap-screen').style.borderColor = on ? 'rgba(255,61,127,.7)' : '';
+        stageWrapper.style.cursor = on ? 'crosshair' : '';
+        if (on) showToast('Tap anywhere inside the screen', 'info');
+      }
+      function fitScreenAtPoint(nx, ny) {
+        if (!state.baseImg) return;
+        const inside = (p, Q) => { let sgn = 0; for (let i = 0; i < 4; i++) { const A = Q[i], B = Q[(i + 1) % 4], c = (B.x - A.x) * (p.y - A.y) - (B.y - A.y) * (p.x - A.x); if (c === 0) continue; const s2 = Math.sign(c); if (sgn && s2 !== sgn) return false; sgn = s2; } return true; };
+        let d = null;
+        // a phone on a plain backdrop with an app on its screen: its outline is surer
+        const dv = findDeviceScreens(state.baseImg).find(f => inside({ x: nx, y: ny }, f.corners));
+        if (dv) d = { corners: dv.corners.map(p => ({ ...p })), estimatedRadius: null, device: true };
+        const g = d ? null : growScreenFrom(state.baseImg, nx, ny);
+        if (g && g.minSupport >= 0.5 && g.area >= 0.012) d = { corners: g.corners, estimatedRadius: null };
+        else {
+          // a screen full of content: use what Find screens sees there
+          const hit = detectFramesInImage(state.baseImg).find(f => inside({ x: nx, y: ny }, f.corners));
+          if (hit) d = hit;
+        }
+        if (!d) { showToast('Couldn\'t find the screen edges there. Drag the pink corners instead.', 'error'); return; }
+        let idx = state.frames.findIndex(f => inside({ x: nx, y: ny }, f.corners));
+        const nf = frameFromDetection(d, idx >= 0 ? idx : state.frames.length, null);
+        if (idx >= 0) { const old = state.frames[idx]; old.corners = nf.corners; old.cam = nf.cam; old.cutoutType = nf.cutoutType; old.cornerRadius = nf.cornerRadius; state.activeFrameIndex = idx; }
+        else if (state.frames.length === 1 && !state.frames[0].userMoved) { const old = state.frames[0]; old.corners = nf.corners; old.cam = nf.cam; old.cutoutType = nf.cutoutType; old.cornerRadius = nf.cornerRadius; state.activeFrameIndex = 0; }
+        else { state.frames.push(nf); state.activeFrameIndex = state.frames.length - 1; }
+        updateBackgroundTexture(); syncAllUI(); renderWebGL();
+        showToast('Fitted the screen you tapped', 'success');
+      }
       stageWrapper.addEventListener('pointerdown', (e) => {
+        if (state.tapMode && state.mode === 'creator' && activePinIdx === -1) {
+          const rect = stageWrapper.getBoundingClientRect();
+          const nx = (e.clientX - rect.left) / rect.width, ny = (e.clientY - rect.top) / rect.height;
+          setTapMode(false);
+          if (nx >= 0 && ny >= 0 && nx <= 1 && ny <= 1) { showToast('Fitting…', 'info'); setTimeout(() => fitScreenAtPoint(nx, ny), 20); }
+          return;
+        }
         if (state.mode !== 'creator' || !state.maskMode || activePinIdx !== -1) return;
         isPaintingMask = true; lastMaskPt = null; pushMaskUndo(); stageWrapper.setPointerCapture(e.pointerId); paintMaskAt(e.clientX, e.clientY);
       });
@@ -2934,7 +3111,7 @@
                 showToast(`Detected & fitted ${detected.length} screen${detected.length > 1 ? 's' : ''}!`, 'success');
               } else {
                 state.frames.push(createFrameObj({ name: 'Screen 1', corners: [{ x: 0.30, y: 0.18 }, { x: 0.70, y: 0.18 }, { x: 0.70, y: 0.82 }, { x: 0.30, y: 0.82 }] }));
-                showToast('No screen found — drag the pink corners near the screen corners, then tap Snap to edges', 'info');
+                showToast('No screen found. Tap "👆 Tap a screen", then tap the screen in the photo', 'info');
               }
               state.activeFrameIndex = 0; updateBackgroundTexture(); syncAllUI(); resizeStage();
               }, 30);
@@ -2955,6 +3132,7 @@
         document.getElementById('btn-auto-detect').addEventListener('click', () => { showToast('Finding screens…', 'info'); setTimeout(() => runAutoDetect(false), 30); });
         document.getElementById('btn-add-frame').addEventListener('click', addManualFrame);
         document.getElementById('btn-fit-frame').addEventListener('click', snapActiveFrameToScreen);
+        document.getElementById('btn-tap-screen').addEventListener('click', () => setTapMode(!state.tapMode));
 
         const scrZone = document.getElementById('dropzone-screen'), scrInput = document.getElementById('file-screenshot');
         scrZone.addEventListener('click', () => scrInput.click());

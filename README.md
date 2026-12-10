@@ -36,6 +36,8 @@ A mockup maker that runs in your phone's browser. Pick a piece from your gallery
 - Screen edges follow the glass: a curved glass edge (smooth shading out to the outline) is covered to the outline, while a flat bezel or frame border (a sharp line) is left showing (Version 30).
 - Product mockups on a plain backdrop (phone with an app or photo already on its screen, light or dark): the phone is cut out against the backdrop, its side walls peeled off, and the screen taken as the face inside its bezel (Version 31).
 - Camera hole: if the photo shows the phone's own punch-hole, the cut-out is drawn exactly there (and upright art puts that end at the top). Moving the hole's position slider goes back to the centred hole.
+- Plain screens are also grown from the inside out: every side walks outward to the first straight edge and lines are fitted through those points. This catches front-on phones on busy textures and white phones on white walls (Version 32).
+- 👆 Tap a screen: tap the button, then tap inside any screen in the photo, and the selected frame is fitted to it (Version 32). Snap to edges uses the same method from the middle of the pins.
 - A switched-off black screen on a black table can still be missed. Place the corners by hand, then tap Snap to edges.
 
 ## Looks and feed preview (Version 27)
