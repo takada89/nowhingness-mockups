@@ -2345,7 +2345,8 @@
         const areaN = q => Math.abs(q.reduce((a, p, i) => { const r = q[(i + 1) % 4]; return a + p.x * r.y - r.x * p.y; }, 0)) / 2;
         const atBorder = q => q.some(p => p.x < 0.004 || p.y < 0.004 || p.x > 0.996 || p.y > 0.996);
         const seeds = found.filter(f => !f.device).map(f => ctr(f.corners));
-        if (!found.length) {
+        const anyClean = found.some(f => f.score >= 0.92 || f.device);
+        if (!anyClean) {
           seeds.push({ x: 0.5, y: 0.5 });
           const { list, w, h } = findQuadCandidates(img);
           list.filter(c => c.score >= 0.9).sort((a, b) => b.area - a.area).slice(0, 4).forEach(c => seeds.push({ x: c.cx / w, y: c.cy / h }));
@@ -2364,12 +2365,14 @@
         const out = found.slice();
         for (const g of grown) {
           const hit = out.findIndex(f => inside(ctr(f.corners), g.corners) || inside(ctr(g.corners), f.corners));
-          if (hit < 0) { if (!found.length) out.push({ corners: g.corners, estimatedRadius: null, snappedEdges: 4, score: 0.9, grown: true }); continue; }
+          if (hit < 0) { if (!anyClean) out.push({ corners: g.corners, estimatedRadius: null, snappedEdges: 4, score: 0.9, grown: true }); continue; }
           const f = out[hit];
           if (f.device) continue;
           const suspect = atBorder(f.corners) && areaN(g.corners) > areaN(f.corners) * 0.5;
           if (suspect) out[hit] = { corners: g.corners, estimatedRadius: null, snappedEdges: 4, score: 0.9, grown: true };
         }
+        // with a sure screen grown, rough leftovers elsewhere (a patch of table) go
+        if (!anyClean && out.some(f => f.grown)) return out.filter(f => f.grown || f.score >= 0.92 || f.device);
         return out;
       }
       // A phone cut out against a plain backdrop wins over anything found inside it (the
