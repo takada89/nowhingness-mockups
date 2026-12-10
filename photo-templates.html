@@ -763,6 +763,7 @@
         uniform int uCutoutType;
         uniform float uCutoutScale;
         uniform float uCutoutOffset;
+        uniform vec3 uCam;
         uniform float uRealGlare;
         uniform float uSynthGlare;
         uniform float uBlackLift;
@@ -890,6 +891,7 @@
           float topEdge = -innerHalf.y;
           if (uCutoutType == 1) {
             float dCam = length(p - vec2(0.0, topEdge + uCutoutOffset)) - (0.016 * uCutoutScale);
+            if (uCam.z > 0.0) dCam = length(p - (uCam.xy - 0.5) * vec2(uQuadAspect, 1.0)) - uCam.z * uCutoutScale / 0.7;
             scr *= smoothstep(-0.0025, 0.0025, dCam);
           } else if (uCutoutType == 2) {
             vec2 pillSize = vec2(0.10, 0.020) * uCutoutScale;
@@ -927,7 +929,7 @@
           'uPass', 'uInvRes', 'uBaseTex', 'uScreenTex', 'uMaskTex', 'uBgTex', 'uOverlayTex',
           'uBgMode', 'uBgRefColor', 'uBgTol', 'uInvH', 'uQuadAspect', 'uScreenAspect',
           'uFitMode', 'uCornerRadius', 'uInset', 'uCutoutType', 'uRealGlare', 'uSynthGlare',
-          'uBlackLift', 'uBrightness', 'uSaturation', 'uWarmth', 'uBlur', 'uGrain', 'uCutoutScale', 'uCutoutOffset'
+          'uBlackLift', 'uBrightness', 'uSaturation', 'uWarmth', 'uBlur', 'uGrain', 'uCutoutScale', 'uCutoutOffset', 'uCam'
         ].forEach(n => uniforms[n] = gl.getUniformLocation(program, n));
 
         texBase = createNPOTTexture(); texMask = createNPOTTexture();
@@ -1080,6 +1082,7 @@
           gl.uniform1i(uniforms.uCutoutType, f.cutoutType);
           gl.uniform1f(uniforms.uCutoutScale, f.cutoutScale ?? 0.7);
           gl.uniform1f(uniforms.uCutoutOffset, f.cutoutOffset ?? 0.032);
+          gl.uniform3f(uniforms.uCam, f.cam ? f.cam.x : 0, f.cam ? f.cam.y : 0, f.cam ? f.cam.r : 0);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         }
 
@@ -1578,6 +1581,210 @@
         return Q.map(p => ({ x: Math.max(0, Math.min(1, p.x / w)), y: Math.max(0, Math.min(1, p.y / h)) }));
       }
 
+
+      // A phone (or tablet) lying on a plain backdrop, the usual product mockup: the screen
+      // can be full of an app or photo, so it isn't found as a smooth area. Instead the
+      // phone's outline is cut out against the backdrop, the visible side walls are peeled
+      // off the near sides (the face has the same tone as the bezel on the far sides), and
+      // the screen is the face inset by its bezel.
+      let cachedDevice = { imgRef: null, list: null };
+      function findDeviceScreens(img) {
+        if (cachedDevice.imgRef === img) return cachedDevice.list;
+        cachedDevice = { imgRef: img, list: [] };
+        const srcW = img.naturalWidth || img.width, srcH = img.naturalHeight || img.height;
+        const sc = Math.min(1, 800 / Math.max(srcW, srcH)), w = Math.round(srcW * sc), h = Math.round(srcH * sc);
+        if (w < 200 || h < 200) return cachedDevice.list;
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        const ctx = cv.getContext('2d', { willReadFrequently: true }); ctx.drawImage(img, 0, 0, w, h);
+        const d = ctx.getImageData(0, 0, w, h).data, N = w * h;
+        // backdrop colour from the frame; it must be plain
+        const border = [];
+        for (let x = 0; x < w; x += 2) { border.push((x) * 4, ((h - 1) * w + x) * 4); }
+        for (let y = 0; y < h; y += 2) { border.push((y * w) * 4, (y * w + w - 1) * 4); }
+        const med = [0, 1, 2].map(c => { const v = border.map(i => d[i + c]).sort((a, b) => a - b); return v[v.length >> 1]; });
+        const devs = border.map(i => Math.max(Math.abs(d[i] - med[0]), Math.abs(d[i + 1] - med[1]), Math.abs(d[i + 2] - med[2]))).sort((a, b) => a - b);
+        if (devs[Math.floor(devs.length * 0.9)] > 10) return cachedDevice.list;
+        const lum = new Float32Array(N), fg = new Uint8Array(N);
+        for (let i = 0; i < N; i++) {
+          lum[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+          fg[i] = Math.max(Math.abs(d[i * 4] - med[0]), Math.abs(d[i * 4 + 1] - med[1]), Math.abs(d[i * 4 + 2] - med[2])) > 12 ? 1 : 0;
+        }
+        const bgL = 0.299 * med[0] + 0.587 * med[1] + 0.114 * med[2];
+        // connected blobs of foreground
+        const lab = new Int32Array(N).fill(-1), q = new Int32Array(N), blobs = [];
+        for (let s = 0; s < N; s++) {
+          if (!fg[s] || lab[s] >= 0) continue;
+          let hd = 0, tl = 0; q[tl++] = s; lab[s] = blobs.length; let touches = 0;
+          while (hd < tl) {
+            const c = q[hd++], cx = c % w, cy = (c - cx) / w;
+            if (cx === 0 || cy === 0 || cx === w - 1 || cy === h - 1) touches++;
+            if (cx > 0 && fg[c - 1] && lab[c - 1] < 0) { lab[c - 1] = blobs.length; q[tl++] = c - 1; }
+            if (cx < w - 1 && fg[c + 1] && lab[c + 1] < 0) { lab[c + 1] = blobs.length; q[tl++] = c + 1; }
+            if (cy > 0 && fg[c - w] && lab[c - w] < 0) { lab[c - w] = blobs.length; q[tl++] = c - w; }
+            if (cy < h - 1 && fg[c + w] && lab[c + w] < 0) { lab[c + w] = blobs.length; q[tl++] = c + w; }
+          }
+          blobs.push({ id: blobs.length, n: tl, touches });
+        }
+        const L = (x, y) => { const xi = Math.round(x), yi = Math.round(y); return (xi < 0 || yi < 0 || xi >= w || yi >= h) ? NaN : lum[yi * w + xi]; };
+        const lineThrough = (p, r) => { const a = r.y - p.y, b = p.x - r.x, n = Math.hypot(a, b) || 1; return { a: a / n, b: b / n, c: -(a * p.x + b * p.y) / n }; };
+        const meet = (l1, l2) => { const det = l1.a * l2.b - l2.a * l1.b; if (Math.abs(det) < 1e-9) return null; return { x: (l1.b * l2.c - l2.b * l1.c) / det, y: (l2.a * l1.c - l1.a * l2.c) / det }; };
+        for (const B of blobs.filter(b => b.n > N * 0.03 && b.n < N * 0.85 && !b.touches).sort((a, b) => b.n - a.n).slice(0, 3)) {
+          // outline points -> convex hull -> its long straight runs
+          const pts = [];
+          for (let y = 0; y < h; y++) { let x0 = -1, x1 = -1; for (let x = 0; x < w; x++) if (lab[y * w + x] === B.id) { if (x0 < 0) x0 = x; x1 = x; } if (x0 >= 0) { pts.push({ x: x0, y }, { x: x1 + 1, y }); } }
+          for (let x = 0; x < w; x++) { let y0 = -1, y1 = -1; for (let y = 0; y < h; y++) if (lab[y * w + x] === B.id) { if (y0 < 0) y0 = y; y1 = y; } if (y0 >= 0) { pts.push({ x, y: y0 }, { x, y: y1 + 1 }); } }
+          pts.sort((a, b) => a.x - b.x || a.y - b.y);
+          const cr = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+          const lo = [], up = [];
+          for (const p of pts) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+          for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+          const hull = lo.slice(0, -1).concat(up.slice(0, -1)); if (hull.length < 6) continue;
+          const runs = [];
+          for (let i = 0; i < hull.length; i++) {
+            const p = hull[i], r = hull[(i + 1) % hull.length], ang = Math.atan2(r.y - p.y, r.x - p.x), len = Math.hypot(r.x - p.x, r.y - p.y);
+            const last = runs[runs.length - 1];
+            if (last) { let da = Math.abs(ang - last.ang); if (da > Math.PI) da = 2 * Math.PI - da; if (da < 0.09) { last.r = r; last.len += len; last.ang = Math.atan2(r.y - last.p.y, r.x - last.p.x); continue; } }
+            runs.push({ p, r, ang, len });
+          }
+          if (runs.length > 1) { const a = runs[0], z = runs[runs.length - 1]; let da = Math.abs(a.ang - z.ang); if (da > Math.PI) da = 2 * Math.PI - da; if (da < 0.09) { z.r = a.r; z.len += a.len; runs.shift(); } }
+          const four = runs.map((r, i) => ({ ...r, i })).sort((a, b) => b.len - a.len).slice(0, 4).sort((a, b) => a.i - b.i);
+          if (four.length < 4) continue;
+          const sideLines = four.map(r => lineThrough(r.p, r.r));
+          // the four runs must alternate between two directions (a quad, not a triangle)
+          const dirDiff = (a, b) => { let x = Math.abs(a - b) % Math.PI; return Math.min(x, Math.PI - x); };
+          if (dirDiff(four[0].ang, four[2].ang) > 0.6 || dirDiff(four[1].ang, four[3].ang) > 0.6 || dirDiff(four[0].ang, four[1].ang) < 0.5) continue;
+          let S = [meet(sideLines[3], sideLines[0]), meet(sideLines[0], sideLines[1]), meet(sideLines[1], sideLines[2]), meet(sideLines[2], sideLines[3])];
+          if (S.some(p => !p || p.x < -w * 0.1 || p.y < -h * 0.1 || p.x > w * 1.1 || p.y > h * 1.1)) continue;
+          const cx = (S[0].x + S[1].x + S[2].x + S[3].x) / 4, cy = (S[0].y + S[1].y + S[2].y + S[3].y) / 4;
+          const sides = [0, 1, 2, 3].map(e => {
+            const A = S[e], Bp = S[(e + 1) % 4], dx = Bp.x - A.x, dy = Bp.y - A.y, len = Math.hypot(dx, dy) || 1;
+            let nx = -dy / len, ny = dx / len; if ((cx - (A.x + Bp.x) / 2) * nx + (cy - (A.y + Bp.y) / 2) * ny < 0) { nx = -nx; ny = -ny; } // inward
+            const O = S[(e + 2) % 4], depth = Math.abs((O.x - A.x) * nx + (O.y - A.y) * ny);
+            const K = Math.round(depth * 0.3), prof = [];
+            for (let k = 0; k <= K; k++) {
+              const v = []; for (let s = 0; s < 31; s++) { const t = 0.2 + 0.6 * s / 30, val = L(A.x + dx * t + nx * k, A.y + dy * t + ny * k); if (val === val) v.push(val); }
+              v.sort((a, b) => a - b); prof.push(v.length ? v[v.length >> 1] : NaN);
+            }
+            return { A, B: Bp, nx, ny, depth, prof, len };
+          });
+          // far sides: the two neighbours whose outward side faces most upward (the camera
+          // looks down on the phone, so its walls show on the lower sides)
+          let farE = 0, bestUp = Infinity;
+          for (let e = 0; e < 4; e++) { const up2 = sides[e].ny + sides[(e + 1) % 4].ny; if (up2 > bestUp) continue; bestUp = up2; farE = e; }
+          // (outward normal = -inward; facing up = inward ny large) -> pick max inward ny sum
+          farE = 0; bestUp = -Infinity;
+          for (let e = 0; e < 4; e++) { const s2 = sides[e].ny + sides[(e + 1) % 4].ny; if (s2 > bestUp) { bestUp = s2; farE = e; } }
+          const far = [farE, (farE + 1) % 4];
+          const faceVals = []; for (const e of far) for (let k = 1; k <= 3; k++) faceVals.push(sides[e].prof[k]);
+          faceVals.sort((a, b) => a - b); const F = faceVals[faceVals.length >> 1];
+          if (!(Math.abs(F - bgL) > 10)) continue;
+          const tol = Math.max(6, Math.abs(F - bgL) * 0.08);
+          const off = [0, 0, 0, 0];
+          for (let e = 0; e < 4; e++) {
+            if (far.includes(e)) { off[e] = 0.5; continue; }
+            const P = sides[e].prof; let kf = -1;
+            for (let k = 0; k < P.length - 3; k++) { const a = P[k], b = P[k + 1], c = P[k + 2]; if (Math.abs(a - F) <= tol && Math.abs(b - F) <= tol && Math.abs(c - F) <= tol && Math.max(a, b, c) - Math.min(a, b, c) <= 6) { kf = k; break; } }
+            if (kf < 0 || kf > sides[e].depth * 0.22) { off[e] = 0.5; continue; }
+            off[e] = Math.max(0.5, kf - 0.5);
+          }
+          const faceLines = sides.map((s, e) => lineThrough({ x: s.A.x + s.nx * off[e], y: s.A.y + s.ny * off[e] }, { x: s.B.x + s.nx * off[e], y: s.B.y + s.ny * off[e] }));
+          const Q = [meet(faceLines[3], faceLines[0]), meet(faceLines[0], faceLines[1]), meet(faceLines[1], faceLines[2]), meet(faceLines[2], faceLines[3])];
+          if (Q.some(p => !p)) continue;
+          // long and short sides of the face
+          const sl = [0, 1, 2, 3].map(e => Math.hypot(Q[(e + 1) % 4].x - Q[e].x, Q[(e + 1) % 4].y - Q[e].y));
+          const longPair = sl[0] + sl[2] >= sl[1] + sl[3] ? 0 : 1; // sides e and e+2 are the long ones
+          const ratio = (sl[longPair] + sl[longPair + 2]) / (sl[1 - longPair] + sl[3 - longPair]);
+          // bezel: where the face tone ends just inside the far sides (screen edge), else a thin default
+          const bez = [null, null, null, null];
+          for (const e of far) {
+            const P = sides[e].prof, lim = Math.max(4, Math.round(sides[e].depth * 0.06));
+            for (let k = 2; k <= lim && k + 2 < P.length; k++) if (Math.abs(P[k] - F) > tol && Math.abs(P[k + 1] - F) > tol && Math.abs(P[k + 2] - F) > tol) { bez[e] = (k - 0.5) / sides[e].depth; break; }
+          }
+          // inset in face coordinates (u across the width, v along the length)
+          const isLong = e => (e % 2) === longPair;
+          let bu = null, bv = null;
+          for (const e of far) if (bez[e] !== null) { if (isLong(e)) bu = bez[e]; else bv = bez[e]; }
+          const aspect = Math.max(1.3, Math.min(2.4, ratio * 1.0));
+          if (bu === null && bv === null) { bu = 0.03; bv = 0.03 / aspect; }
+          else if (bu === null) bu = bv * aspect; else if (bv === null) bv = bu / aspect;
+          bu = Math.min(0.08, bu); bv = Math.min(0.05, bv);
+          // map the inset rectangle through the face's perspective
+          const Hm = homographyUnitSquareTo(Q);
+          if (!Hm) continue;
+          // corners: Q[e] is where sides e-1 and e meet; inset along each side's own axis
+          const ins = e => isLong(e) ? bu : bv;
+          const uvs = [[ins(3), ins(0)], [1 - ins(1), ins(0)], [1 - ins(1), 1 - ins(2)], [ins(3), 1 - ins(2)]];
+          const scr = uvs.map(([u, v]) => applyH(Hm, u, v));
+          if (scr.some(p => !p)) continue;
+          const area = Math.abs(scr.reduce((s2, p, i) => { const r = scr[(i + 1) % 4]; return s2 + p.x * r.y - r.x * p.y; }, 0)) / 2;
+          if (area < N * 0.02) continue;
+          cachedDevice.list.push({ corners: scr.map(p => ({ x: Math.max(0, Math.min(1, p.x / w)), y: Math.max(0, Math.min(1, p.y / h)) })), face: Q.map(p => ({ x: p.x / w, y: p.y / h })), device: true, score: 0.95 });
+        }
+        return cachedDevice.list;
+      }
+      // unit square (0,0),(1,0),(1,1),(0,1) -> quad Q
+      function homographyUnitSquareTo(Q) {
+        const [p0, p1, p2, p3] = Q;
+        const dx1 = p1.x - p2.x, dx2 = p3.x - p2.x, dy1 = p1.y - p2.y, dy2 = p3.y - p2.y;
+        const sx = p0.x - p1.x + p2.x - p3.x, sy = p0.y - p1.y + p2.y - p3.y;
+        const den = dx1 * dy2 - dx2 * dy1; if (Math.abs(den) < 1e-9) return null;
+        const g = (sx * dy2 - dx2 * sy) / den, hh = (dx1 * sy - sx * dy1) / den;
+        return [p1.x - p0.x + g * p1.x, p3.x - p0.x + hh * p3.x, p0.x, p1.y - p0.y + g * p1.y, p3.y - p0.y + hh * p3.y, p0.y, g, hh, 1];
+      }
+      function applyH(H, u, v) { const z = H[6] * u + H[7] * v + H[8]; if (Math.abs(z) < 1e-9) return null; return { x: (H[0] * u + H[1] * v + H[2]) / z, y: (H[3] * u + H[4] * v + H[5]) / z }; }
+
+
+      // The photo's own camera hole: a small round dot near the middle of one end of the
+      // screen. Returned in the frame's own screen coordinates (x, y in 0..1; r as a share
+      // of the screen's height) so the cut-out is drawn exactly where the real one is.
+      function findCameraHole(corners, img) {
+        const { w, h, lum } = getDetailMap(img);
+        const Q = corners.map(c => ({ x: c.x * w, y: c.y * h }));
+        const Hm = homographyUnitSquareTo(Q); if (!Hm) return null;
+        const lu = (Math.hypot(Q[1].x - Q[0].x, Q[1].y - Q[0].y) + Math.hypot(Q[2].x - Q[3].x, Q[2].y - Q[3].y)) / 2;
+        const lv = (Math.hypot(Q[3].x - Q[0].x, Q[3].y - Q[0].y) + Math.hypot(Q[2].x - Q[1].x, Q[2].y - Q[1].y)) / 2;
+        if (lu < 40 || lv < 40) return null;
+        const k = 360 / Math.max(lu, lv), Nu = Math.max(24, Math.round(lu * k)), Nv = Math.max(24, Math.round(lv * k));
+        const G = new Float32Array(Nu * Nv);
+        for (let j = 0; j < Nv; j++) for (let i = 0; i < Nu; i++) {
+          const p = applyH(Hm, (i + 0.5) / Nu, (j + 0.5) / Nv);
+          let v = NaN;
+          if (p) { const x = p.x - 0.5, y = p.y - 0.5, x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+            if (x0 >= 0 && y0 >= 0 && x0 < w - 1 && y0 < h - 1) { const a = lum[y0 * w + x0], b = lum[y0 * w + x0 + 1], c = lum[(y0 + 1) * w + x0], dd = lum[(y0 + 1) * w + x0 + 1]; v = (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + dd * fx) * fy; } }
+          G[j * Nu + i] = v;
+        }
+        const S = Math.min(Nu, Nv);
+        let best = null;
+        const tryAt = (ci, cj, r) => {
+          let si = 0, si2 = 0, ni = 0, so = 0, so2 = 0, no = 0; const R2 = (r * 2.6) ** 2, r2 = r * r, ro2 = (r * 1.6) ** 2;
+          const R = Math.ceil(r * 2.6);
+          for (let dj = -R; dj <= R; dj++) for (let di = -R; di <= R; di++) {
+            const q = di * di + dj * dj, i = ci + di, j = cj + dj; if (q > R2 || i < 0 || j < 0 || i >= Nu || j >= Nv) continue;
+            const v = G[j * Nu + i]; if (v !== v) return;
+            if (q <= r2 * 0.6) { si += v; si2 += v * v; ni++; } else if (q >= ro2) { so += v; so2 += v * v; no++; }
+          }
+          if (ni < 4 || no < 12) return;
+          const mi = si / ni, mo = so / no, sdi = Math.sqrt(Math.max(0, si2 / ni - mi * mi)), sdo = Math.sqrt(Math.max(0, so2 / no - mo * mo));
+          const diff = Math.abs(mi - mo); if (diff < 14 || sdo > 9 || sdi > 14) return;
+          const score = diff - 1.5 * (sdi + sdo);
+          if (!best || score > best.score) best = { score, ci, cj, r };
+        };
+        const rads = []; for (let r = Math.max(2, S * 0.008); r <= S * 0.03; r *= 1.25) rads.push(r);
+        // the four ends: centres within the middle third along the edge, close to it
+        const ends = [
+          (t, d) => [t, d], (t, d) => [1 - d, t], (t, d) => [t, 1 - d], (t, d) => [d, t]
+        ];
+        for (const f of ends) {
+          for (let t = 0.38; t <= 0.62; t += 0.5 / S) for (let dpt = 0.008; dpt <= 0.075; dpt += 0.5 / S) {
+            const [u, v] = f(t, dpt), ci = Math.round(u * Nu - 0.5), cj = Math.round(v * Nv - 0.5);
+            for (const r of rads) tryAt(ci, cj, r);
+          }
+        }
+        if (!best) return null;
+        // keep it only if it stands out from everything else at that end (not one of many dots)
+        return { x: (best.ci + 0.5) / Nu, y: (best.cj + 0.5) / Nv, r: best.r / Nv, score: best.score };
+      }
+
       // Finds every screen-like quad in the photo (cached per image). Works on
       // phones lying flat, at angles, in hands: tries dark/bright masks at several
       // levels and fills holes so icons, photos or fingers inside a screen don't break it.
@@ -2030,7 +2237,7 @@
         };
         kept = kept.filter((k, idx) => !(k.lineQuad && kept.slice(0, idx).some(o => sharesSide(k.quad, o.quad))));
         kept = kept.slice(0, 6).sort((a, b) => a.cx - b.cx);
-        return kept.map(item => {
+        const found = kept.map(item => {
           const clean = item.score >= 0.92;
           const refined = refineQuadToScreen(item.quad.map(p => ({ x: p.x / w, y: p.y / h })), img, !clean, clean);
           const grown = growToBezel(refined.corners, img);
@@ -2039,12 +2246,31 @@
           refined.corners = fitGlassEdges(trimBusySides(refined.corners, img, item.lineQuad), img, item.lineQuad);
           return { corners: refined.corners, estimatedRadius: refined.estimatedRadius, snappedEdges: refined.snappedEdges, score: item.score };
         });
+        return mergeDeviceScreens(found, img);
+      }
+      // A phone cut out against a plain backdrop wins over anything found inside it (the
+      // picture or buttons of the app on its screen).
+      function mergeDeviceScreens(found, img) {
+        let dev = findDeviceScreens(img);
+        if (!dev.length) return found;
+        const inside = (p, Q) => { let sgn = 0; for (let i = 0; i < 4; i++) { const A = Q[i], B = Q[(i + 1) % 4], c = (B.x - A.x) * (p.y - A.y) - (B.y - A.y) * (p.x - A.x); if (c === 0) continue; const s2 = Math.sign(c); if (sgn && s2 !== sgn) return false; sgn = s2; } return true; };
+        const ctr = q => ({ x: (q[0].x + q[1].x + q[2].x + q[3].x) / 4, y: (q[0].y + q[1].y + q[2].y + q[3].y) / 4 });
+        const areaN = q => Math.abs(q.reduce((a, p, i) => { const r = q[(i + 1) % 4]; return a + p.x * r.y - r.x * p.y; }, 0)) / 2;
+        // a screen already found as a clean area inside the phone is more exact: keep it
+        dev = dev.filter(dv => !found.some(f => f.score >= 0.92 && inside(ctr(f.corners), dv.face) && areaN(f.corners) >= areaN(dv.corners) * 0.6));
+        if (!dev.length) return found;
+        const rest = found.filter(f => !dev.some(dv => inside(ctr(f.corners), dv.face) || inside(ctr(dv.corners), f.corners)));
+        return rest.concat(dev.map(dv => ({ corners: dv.corners.map(p => ({ ...p })), estimatedRadius: null, snappedEdges: 4, score: dv.score, device: true })))
+          .sort((a, b) => ctr(a.corners).x - ctr(b.corners).x);
       }
 
       // Snap: first look for a detected screen that matches where the pins are
       // (keeps the user's corner order), else fit edges around the pins.
       function snapQuadToScreen(cornersNorm, img) {
+        const dev = snapToDevice(cornersNorm, img);
         const fromCand = snapToCandidate(cornersNorm, img, 0.22);
+        const pinDist = q => q.reduce((a, p, i) => a + Math.hypot(p.x - cornersNorm[i].x, p.y - cornersNorm[i].y), 0);
+        if (dev && (!fromCand || pinDist(dev.corners) < pinDist(fromCand.corners) * 0.7)) return dev;
         if (fromCand) return fromCand;
         const r = lineSnap(cornersNorm, img);
         // a rougher outline (light phone, clay render) wins if it sits closer to the pins
@@ -2055,6 +2281,17 @@
         }
         if (r.snappedEdges >= 2) { const again = snapToCandidate(r.corners, img, 0.1); if (again) return again; }
         return r;
+      }
+      function snapToDevice(cornersNorm, img) {
+        const list = findDeviceScreens(img); if (!list.length) return null;
+        const diag = Math.max(Math.hypot(cornersNorm[2].x - cornersNorm[0].x, cornersNorm[2].y - cornersNorm[0].y), Math.hypot(cornersNorm[3].x - cornersNorm[1].x, cornersNorm[3].y - cornersNorm[1].y));
+        let pick = null;
+        for (const dv of list) for (const rev of [false, true]) for (let s2 = 0; s2 < 4; s2++) {
+          const o = [0, 1, 2, 3].map(i => dv.corners[rev ? (s2 - i + 8) % 4 : (s2 + i) % 4]);
+          let dd = 0; for (let i = 0; i < 4; i++) dd += Math.hypot(o[i].x - cornersNorm[i].x, o[i].y - cornersNorm[i].y);
+          if (dd / 4 <= diag * 0.22 && (!pick || dd < pick.d)) pick = { d: dd, q: o };
+        }
+        return pick ? { corners: pick.q.map(p => ({ ...p })), snappedEdges: 4, estimatedRadius: null, fromDetect: true } : null;
       }
       function snapToCandidate(cornersNorm, img, tolK, minScore = 0.92) {
         const { list, w, h, blur } = findQuadCandidates(img);
@@ -2101,7 +2338,7 @@
         if (!sampleCache[key]) sampleCache[key] = generateSampleScreenshot(key);
         return sampleCache[key];
       }
-      function createFrameObj({ name, corners, cornerRadius = 0.06, inset = 0.0, cutoutType = 0, cutoutScale = 0.7, cutoutOffset = 0.032, fitMode = 'cover', sampleKey = null, screenImg = null }) {
+      function createFrameObj({ name, corners, cornerRadius = 0.06, inset = 0.0, cutoutType = 0, cutoutScale = 0.7, cutoutOffset = 0.032, fitMode = 'cover', sampleKey = null, screenImg = null, cam = null }) {
         const key = sampleKey || SAMPLE_KEYS[state.frames.length % SAMPLE_KEYS.length];
         const img = screenImg || HANDOFF_IMG || getSampleCanvas(key);
         const tex = createNPOTTexture(); uploadTexture(tex, img);
@@ -2109,7 +2346,7 @@
           id: 'frm-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
           name: name || `Screen ${state.frames.length + 1}`,
           corners: corners.map(c => ({ x: c.x, y: c.y })),
-          cornerRadius, inset, cutoutType, cutoutScale, cutoutOffset, fitMode, sampleKey: key, screenImg: img, texScreen: tex
+          cornerRadius, inset, cutoutType, cutoutScale, cutoutOffset, cam, fitMode, sampleKey: key, screenImg: img, texScreen: tex
         };
       }
       function clearAllFrames() {
@@ -2158,6 +2395,20 @@
         state.activeFrameIndex = idx;
         updateBackgroundTexture(); syncAllUI(); renderWebGL();
       }
+      // orient a detected screen, keep the photo's camera hole at the top for upright art
+      // and copy its exact spot into the frame
+      function frameFromDetection(d, idx, prev) {
+        let corners = orientDetected(d.corners);
+        let cam = findCameraHole(corners, state.baseImg);
+        const wantPortrait = HANDOFF_IMG ? (HANDOFF_IMG.naturalHeight || HANDOFF_IMG.height) >= (HANDOFF_IMG.naturalWidth || HANDOFF_IMG.width) : true;
+        if (cam && wantPortrait && cam.y > 0.5 && Math.abs(cam.x - 0.5) < 0.25) { corners = [corners[2], corners[3], corners[0], corners[1]]; cam = { ...cam, x: 1 - cam.x, y: 1 - cam.y }; }
+        const isPortrait = getScreenQuadAspect(corners) < 0.75;
+        const rad = d.estimatedRadius !== null && d.estimatedRadius !== undefined ? Number(d.estimatedRadius.toFixed(2)) : (d.device ? 0.12 : (isPortrait ? 0.07 : 0.02));
+        return createFrameObj({
+          name: `Screen ${idx + 1}`, corners, cornerRadius: rad, inset: 0, cutoutType: cam ? 1 : (isPortrait ? 1 : 0), cam: cam ? { x: cam.x, y: cam.y, r: cam.r } : null,
+          sampleKey: prev ? prev.key : SAMPLE_KEYS[idx % SAMPLE_KEYS.length], screenImg: prev ? prev.img : null
+        });
+      }
       function runAutoDetect(silentFallback = false) {
         if (!state.baseImg) return;
         const detected = detectFramesInImage(state.baseImg);
@@ -2168,15 +2419,7 @@
         }
         const prevScreens = state.frames.map(f => ({ img: f.screenImg, key: f.sampleKey }));
         clearAllFrames();
-        detected.forEach((d, idx) => {
-          d.corners = orientDetected(d.corners);
-          const isPortrait = getScreenQuadAspect(d.corners) < 0.75, prev = prevScreens[idx];
-          const rad = d.estimatedRadius !== null ? Number(d.estimatedRadius.toFixed(2)) : (isPortrait ? 0.07 : 0.02);
-          state.frames.push(createFrameObj({
-            name: `Screen ${idx + 1}`, corners: d.corners, cornerRadius: rad, inset: 0, cutoutType: isPortrait ? 1 : 0,
-            sampleKey: prev ? prev.key : SAMPLE_KEYS[idx % SAMPLE_KEYS.length], screenImg: prev ? prev.img : null
-          }));
-        });
+        detected.forEach((d, idx) => { state.frames.push(frameFromDetection(d, idx, prevScreens[idx])); });
         state.activeFrameIndex = 0; updateBackgroundTexture(); syncAllUI(); renderWebGL();
         showToast(`Detected & fitted ${detected.length} screen${detected.length > 1 ? 's' : ''}!`, 'success');
       }
@@ -2460,7 +2703,7 @@
           format: 'frameforge-mtmpl-v2', id: 'tpl-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
           name: name || 'Untitled Template', width: state.baseWidth, height: state.baseHeight,
           baseDataUrl: tmp.toDataURL('image/jpeg', 0.9), maskDataUrl: maskCanvas.toDataURL('image/png'),
-          frames: state.frames.map(f => ({ name: f.name, corners: JSON.parse(JSON.stringify(f.corners)), cornerRadius: f.cornerRadius, inset: f.inset || 0, cutoutType: f.cutoutType, fitMode: f.fitMode, sampleKey: f.sampleKey, cutoutScale: f.cutoutScale ?? 0.7, cutoutOffset: f.cutoutOffset ?? 0.032 })),
+          frames: state.frames.map(f => ({ name: f.name, corners: JSON.parse(JSON.stringify(f.corners)), cornerRadius: f.cornerRadius, inset: f.inset || 0, cutoutType: f.cutoutType, fitMode: f.fitMode, sampleKey: f.sampleKey, cutoutScale: f.cutoutScale ?? 0.7, cutoutOffset: f.cutoutOffset ?? 0.032, cam: f.cam || null })),
           optics: { realGlare: state.realGlare, synthGlare: state.synthGlare, blackLift: state.blackLift, brightness: state.brightness, saturation: state.saturation, warmth: state.warmth, lensBlur: state.lensBlur, filmGrain: state.filmGrain }
         };
       }
@@ -2476,7 +2719,7 @@
           frameDefs.forEach((def, idx) => {
             const prev = prevScreens[idx];
             state.frames.push(createFrameObj({
-              name: def.name || `Screen ${idx + 1}`, corners: def.corners, cornerRadius: def.cornerRadius ?? 0.06, inset: def.inset ?? 0, cutoutScale: def.cutoutScale ?? 0.7, cutoutOffset: def.cutoutOffset ?? 0.032,
+              name: def.name || `Screen ${idx + 1}`, corners: def.corners, cornerRadius: def.cornerRadius ?? 0.06, inset: def.inset ?? 0, cutoutScale: def.cutoutScale ?? 0.7, cutoutOffset: def.cutoutOffset ?? 0.032, cam: def.cam || null,
               cutoutType: def.cutoutType ?? 0, fitMode: def.fitMode || 'cover',
               sampleKey: HANDOFF_IMG ? null : (def.sampleKey || (prev ? prev.key : SAMPLE_KEYS[idx % SAMPLE_KEYS.length])), screenImg: HANDOFF_IMG || (def.sampleKey ? null : (prev ? prev.img : null))
             }));
@@ -2687,12 +2930,7 @@
               setTimeout(() => {
               const detected = detectFramesInImage(img); clearAllFrames();
               if (detected.length > 0) {
-                detected.forEach((d, idx) => {
-                  d.corners = orientDetected(d.corners);
-                  const isPortrait = getScreenQuadAspect(d.corners) < 0.75;
-                  const rad = d.estimatedRadius !== null ? Number(d.estimatedRadius.toFixed(2)) : (isPortrait ? 0.07 : 0.02);
-                  state.frames.push(createFrameObj({ name: `Screen ${idx + 1}`, corners: d.corners, cornerRadius: rad, inset: 0, cutoutType: isPortrait ? 1 : 0 }));
-                });
+                detected.forEach((d, idx) => { state.frames.push(frameFromDetection(d, idx, null)); });
                 showToast(`Detected & fitted ${detected.length} screen${detected.length > 1 ? 's' : ''}!`, 'success');
               } else {
                 state.frames.push(createFrameObj({ name: 'Screen 1', corners: [{ x: 0.30, y: 0.18 }, { x: 0.70, y: 0.18 }, { x: 0.70, y: 0.82 }, { x: 0.30, y: 0.82 }] }));
@@ -2766,7 +3004,7 @@
         });
         document.getElementById('slider-cutout-offset').addEventListener('input', (e) => {
           const f = getActiveFrame(); if (!f) return;
-          f.cutoutOffset = Number(e.target.value) / 1000;
+          f.cutoutOffset = Number(e.target.value) / 1000; f.cam = null; // moved by hand: back to the centred hole
           document.getElementById('val-cutout-offset').textContent = (Number(e.target.value) / 10).toFixed(1) + '%';
           renderWebGL();
         });

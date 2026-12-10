@@ -254,7 +254,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts (screenshots or the images themselves, newest first). Tap a tile to move or remove it. Kept only on this phone.</p>
   </section>
-  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 30</span></p></section>
+  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 31</span></p></section>
 </div>
 </main>
 
@@ -723,7 +723,8 @@ function ffScene(ctx,W,H,T){
     // camera cutout
     const ct=+f.cutoutType||0, cs=f.cutoutScale ?? 0.7, co=f.cutoutOffset ?? 0.032;
     if(ct){ g.fillStyle='#000'; const sm=Math.min(iw,ih), mx=ix+iw/2, my=iy+ih*co;
-      if(ct===1){ const r=sm*0.028*cs; g.beginPath(); g.arc(mx,my+r,r,0,Math.PI*2); g.fill(); }
+      if(ct===1&&f.cam&&f.cam.r>0){ const r=ih*f.cam.r*cs/0.7; g.beginPath(); g.arc(ix+iw*f.cam.x,iy+ih*f.cam.y,r,0,Math.PI*2); g.fill(); } // the photo's own camera hole
+      else if(ct===1){ const r=sm*0.028*cs; g.beginPath(); g.arc(mx,my+r,r,0,Math.PI*2); g.fill(); }
       else if(ct===2){ const w=sm*0.3*cs, h=sm*0.085*cs; rrect(g,mx-w/2,my,w,h,h/2); g.fill(); }
       else { const w=sm*0.45*cs, h=sm*0.07*cs; rrect(g,mx-w/2,iy-h*0.5,w,h*1.5,h*0.5); g.fill(); } }
     warp(ctx,tex,tex.width,tex.height,Hm,PREVIEW?16:32);

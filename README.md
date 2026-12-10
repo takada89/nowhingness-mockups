@@ -34,6 +34,8 @@ A mockup maker that runs in your phone's browser. Pick a piece from your gallery
 - Dark renders and blank screens: it also looks for four long straight edges around a smooth area, so dark-on-dark clay mockups, lighting gradients and overlapping phones work (Version 28). Flat patches stuck to a screen's side (its shadow) are not counted as extra screens.
 - When a phone lies on top of another, the front screen's faint top edge can be lost and the back phone's edge used instead. If camera rings or other parts sit between that edge and the smooth screen, the side is pulled in to the real screen edge (Version 29).
 - Screen edges follow the glass: a curved glass edge (smooth shading out to the outline) is covered to the outline, while a flat bezel or frame border (a sharp line) is left showing (Version 30).
+- Product mockups on a plain backdrop (phone with an app or photo already on its screen, light or dark): the phone is cut out against the backdrop, its side walls peeled off, and the screen taken as the face inside its bezel (Version 31).
+- Camera hole: if the photo shows the phone's own punch-hole, the cut-out is drawn exactly there (and upright art puts that end at the top). Moving the hole's position slider goes back to the centred hole.
 - A switched-off black screen on a black table can still be missed. Place the corners by hand, then tap Snap to edges.
 
 ## Looks and feed preview (Version 27)
