@@ -2863,8 +2863,22 @@
         if (idx >= 0) { const old = state.frames[idx]; old.corners = nf.corners; old.cam = nf.cam; old.cutoutType = nf.cutoutType; old.cornerRadius = nf.cornerRadius; state.activeFrameIndex = idx; }
         else if (state.frames.length === 1 && !state.frames[0].userMoved) { const old = state.frames[0]; old.corners = nf.corners; old.cam = nf.cam; old.cutoutType = nf.cutoutType; old.cornerRadius = nf.cornerRadius; state.activeFrameIndex = 0; }
         else { state.frames.push(nf); state.activeFrameIndex = state.frames.length - 1; }
+        // the tapped screen is plain: earlier guesses on textured spots (mesh, grille) that
+        // weren't moved by hand go
+        let removed = 0;
+        const tapped = state.frames[state.activeFrameIndex];
+        if (d.device || quadFlatShare(state.baseImg, tapped.corners) >= 0.9) {
+          for (let i = state.frames.length - 1; i >= 0; i--) {
+            const f = state.frames[i];
+            if (f === tapped || f.userMoved || quadFlatShare(state.baseImg, f.corners) >= 0.15) continue;
+            if (gl && f.texScreen) gl.deleteTexture(f.texScreen);
+            state.frames.splice(i, 1); removed++;
+          }
+          state.activeFrameIndex = Math.max(0, state.frames.indexOf(tapped));
+          state.frames.forEach((f, i) => { if (/^Screen \d+$/.test(f.name)) f.name = `Screen ${i + 1}`; });
+        }
         updateBackgroundTexture(); syncAllUI(); renderWebGL();
-        showToast('Fitted the screen you tapped', 'success');
+        showToast(removed ? `Fitted the screen you tapped, removed ${removed} wrong guess${removed > 1 ? 'es' : ''}` : 'Fitted the screen you tapped', 'success');
       }
       stageWrapper.addEventListener('pointerdown', (e) => {
         if (state.tapMode && state.mode === 'creator' && activePinIdx === -1) {
