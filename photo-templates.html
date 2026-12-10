@@ -1873,6 +1873,27 @@
         return { corners: pick.corners, minSupport: Math.min(...pick.support), area: pick.area };
       }
 
+
+      // Share of a quad's inside that is flat (plain colour in small patches). A screen,
+      // blank or showing an app, has plenty; a patch of mesh, grille or perforated metal has
+      // almost none.
+      function quadFlatShare(img, cornersN) {
+        const M = getGrowMap(img), { w, h, b } = M;
+        const Q = cornersN.map(c => ({ x: c.x * w, y: c.y * h }));
+        const bil = (u, v) => ({ x: (1 - u) * (1 - v) * Q[0].x + u * (1 - v) * Q[1].x + u * v * Q[2].x + (1 - u) * v * Q[3].x, y: (1 - u) * (1 - v) * Q[0].y + u * (1 - v) * Q[1].y + u * v * Q[2].y + (1 - u) * v * Q[3].y });
+        let flat = 0, n = 0;
+        for (let j = 0; j < 10; j++) for (let i = 0; i < 10; i++) {
+          const c = bil(0.06 + 0.88 * (i + 0.5) / 10, 0.06 + 0.88 * (j + 0.5) / 10), x0 = Math.round(c.x), y0 = Math.round(c.y);
+          let mx = 0, ok = true;
+          for (let dy = -2; dy <= 2 && ok; dy++) for (let dx = -2; dx <= 2; dx++) {
+            const x = x0 + dx, y = y0 + dy; if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) { ok = false; break; }
+            const i2 = y * w + x, g = Math.max(Math.abs(b[i2 + 1] - b[i2 - 1]), Math.abs(b[i2 + w] - b[i2 - w])) / 2; if (g > mx) mx = g;
+          }
+          if (!ok) continue; n++; if (mx < 2.5) flat++;
+        }
+        return n ? flat / n : 0;
+      }
+
       // Finds every screen-like quad in the photo (cached per image). Works on
       // phones lying flat, at angles, in hands: tries dark/bright masks at several
       // levels and fills holes so icons, photos or fingers inside a screen don't break it.
@@ -2334,7 +2355,12 @@
           refined.corners = fitGlassEdges(trimBusySides(refined.corners, img, item.lineQuad), img, item.lineQuad);
           return { corners: refined.corners, estimatedRadius: refined.estimatedRadius, snappedEdges: refined.snappedEdges, score: item.score };
         });
-        return mergeGrownScreens(mergeDeviceScreens(found, img), img);
+        let all = mergeGrownScreens(mergeDeviceScreens(found, img), img);
+        // with a sure plain screen in the photo, textured patches (mesh, grille) found
+        // elsewhere aren't screens
+        const flat = all.map(f => f.device ? 1 : quadFlatShare(img, f.corners));
+        if (flat.some(v => v >= 0.9)) all = all.filter((f, i) => flat[i] >= 0.15);
+        return all;
       }
       // Grow screens from inside: from each found screen, the middle of the photo and the
       // best plain areas. A grown screen replaces a found one that looks off (rough, or
@@ -2346,8 +2372,8 @@
         const atBorder = q => q.some(p => p.x < 0.004 || p.y < 0.004 || p.x > 0.996 || p.y > 0.996);
         const seeds = found.filter(f => !f.device).map(f => ctr(f.corners));
         const anyClean = found.some(f => f.score >= 0.92 || f.device);
+        seeds.push({ x: 0.5, y: 0.5 });
         if (!anyClean) {
-          seeds.push({ x: 0.5, y: 0.5 });
           const { list, w, h } = findQuadCandidates(img);
           list.filter(c => c.score >= 0.9).sort((a, b) => b.area - a.area).slice(0, 4).forEach(c => seeds.push({ x: c.cx / w, y: c.cy / h }));
         }
@@ -2365,7 +2391,7 @@
         const out = found.slice();
         for (const g of grown) {
           const hit = out.findIndex(f => inside(ctr(f.corners), g.corners) || inside(ctr(g.corners), f.corners));
-          if (hit < 0) { if (!anyClean) out.push({ corners: g.corners, estimatedRadius: null, snappedEdges: 4, score: 0.9, grown: true }); continue; }
+          if (hit < 0) { if (!anyClean || (g.minSupport >= 0.6 && quadFlatShare(img, g.corners) >= 0.9)) out.push({ corners: g.corners, estimatedRadius: null, snappedEdges: 4, score: 0.9, grown: true }); continue; }
           const f = out[hit];
           if (f.device) continue;
           const suspect = atBorder(f.corners) && areaN(g.corners) > areaN(f.corners) * 0.5;
