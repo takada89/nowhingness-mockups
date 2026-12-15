@@ -5,6 +5,7 @@ A mockup maker that runs in your phone's browser. Pick a piece from your gallery
 ## What it does
 
 - **14 scenes, all drawn in code** (no stock photos, so there are no licence issues): Framed on wall, Dark room glow, Phone screen, Galaxy Ultra (with S Pen), Gallery (with a wall label), Taped poster, Desk print, Tablet, Laptop, Desktop monitor, T-shirt, Mug (art wraps around the curve), Tote bag, Clean border. Products have a colour choice (Auto, White, Black, From art).
+- **Phone screen dressing** (Version 36): on the phone, Galaxy and upright photo scenes, choose Wallpaper only, Lock screen (date, big clock, status bar) or Home screen (date and weather, two rows of app icons, a dock). Home screen icons can be Glass, From art (tinted with the art's colours) or Outline. The icons are generic line drawings, not real app logos.
 - **Art size slider** makes the piece bigger or smaller in any scene.
 - **Device screens are filled by default.** Drag the preview to choose which part of the art shows. The phone turns sideways for landscape art. Switch off "Fill the screen" to show the whole piece instead.
 - **4 sizes:** Instagram 4:5, Square, Story/Reel and Twitter/X 16:9. **Save quality** is High (2×) by default: 2160×2700, 2160×2160, 2160×3840 and 3200×1800, so large art (2–3k) keeps its detail. Standard saves at 1080 wide (1600 for X).
