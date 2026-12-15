@@ -257,7 +257,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts (screenshots or the images themselves, newest first). Tap a tile to move or remove it. Kept only on this phone.</p>
   </section>
-  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 37</span></p></section>
+  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 38</span></p></section>
 </div>
 </main>
 
@@ -375,6 +375,8 @@ const K=(f,cap=0.97)=>Math.min(cap,f*state.artSize);
 /* fill a device screen: blurred art behind, then the art (contained, or covering if Fill screen is on / aspect is close) */
 /* ---------- phone screen dressing: lock screen / home screen over the wallpaper ---------- */
 const UI_APPS=[['phone','Phone'],['chat','Messages'],['camera','Camera'],['browser','Browser'],['photos','Gallery'],['music','Music'],['mail','Mail'],['settings','Settings'],['calendar','Calendar'],['clock','Clock'],['maps','Maps'],['weather','Weather']];
+// bright per-app gradient tiles for the Colourful icon set: [top, bottom, glyph]
+const UI_VIVID={phone:['#6af08a','#20b847'],chat:['#74f08e','#28c24a'],camera:['#d4d7dd','#8d929c','#2a2c31'],browser:['#62d0ff','#1769f0'],photos:['#ffd45e','#ff6a3d'],music:['#ff7a8e','#f2234e'],mail:['#5cc1ff','#1a72ee'],settings:['#b3b7bf','#6b7079'],calendar:['#ffffff','#eef0f3','#f2353b'],clock:['#33343a','#0c0c10'],maps:['#9be58f','#38b3e8'],weather:['#67b9ff','#2361e6']};
 function uiGlyph(g,kind,cx,cy,s,col){
   // simple line icons in a 1-unit box centred on (cx,cy), s = box size
   g.save(); g.translate(cx,cy); g.scale(s,s); g.strokeStyle=col; g.fillStyle=col; g.lineWidth=0.085; g.lineCap='round'; g.lineJoin='round';
@@ -442,6 +444,7 @@ function screenUI(g,sx,sy,sw,sh){
       let gc=col;
       if(style==='solid'){ g.fillStyle=dark?'rgba(22,22,28,.9)':'rgba(255,255,255,.94)'; rrect(g,x,y,is,is,rr); g.fill(); gc=dark?'rgba(255,255,255,.96)':'rgba(22,22,28,.9)'; }
       else if(style==='glass'){ g.fillStyle=veil(.24); rrect(g,x,y,is,is,rr); g.fill(); g.shadowColor='transparent'; g.strokeStyle=veil(.4); g.lineWidth=sw*0.003; g.stroke(); }
+      else if(style==='vivid'){ const v=UI_VIVID[k]||['#9aa','#677'], gr=g.createLinearGradient(x,y,x,y+is); gr.addColorStop(0,v[0]); gr.addColorStop(1,v[1]); g.fillStyle=gr; rrect(g,x,y,is,is,rr*0.88); g.fill(); gc=v[2]||'rgba(255,255,255,.98)'; }
       else if(style==='colour'){ const t=tints[i%4], gr=g.createLinearGradient(x,y,x+is,y+is); gr.addColorStop(0,rgb(mix(t,[255,255,255],.18))); gr.addColorStop(1,rgb(mix(t,[0,0,0],.2))); g.fillStyle=gr; rrect(g,x,y,is,is,rr); g.fill(); gc='rgba(255,255,255,.96)'; }
       g.restore();
       g.save(); if(gc!==col) g.shadowColor='transparent'; uiGlyph(g,k,cx,cy,is*(style==='mono'?0.95:0.78),gc); g.restore();
@@ -1303,7 +1306,7 @@ chips($('wallChips'),[['auto','Auto'],['light','Light'],['warm','Warm'],['dark',
 chips($('frameChips'),[['black','Black'],['white','White'],['oak','Oak'],['none','None']],'frame');
 chips($('borderChips'),[['auto','Auto'],['white','White'],['black','Black'],['colour','From art']],'border');
 chips($('screenUIChips'),[['none','Wallpaper only'],['lock','Lock screen'],['home','Home screen']],'screenUI');
-chips($('uiIconsChips'),[['glass','Glass'],['solid','Solid'],['colour','From art'],['mono','Outline']],'uiIcons');
+chips($('uiIconsChips'),[['vivid','Colourful'],['glass','Glass'],['solid','Solid'],['colour','From art'],['mono','Outline']],'uiIcons');
 chips($('uiInkChips'),[['auto','Auto'],['light','Light (dark wallpaper)'],['dark','Dark (bright wallpaper)']],'uiInk');
 chips($('garmentChips'),[['auto','Auto'],['white','White'],['black','Black'],['colour','From art']],'garment');
 chips($('sigStyleChips'),[['caps','CAPS'],['script','Script'],['mono','mono']],'sigStyle');
