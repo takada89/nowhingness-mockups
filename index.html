@@ -178,6 +178,7 @@ section[data-tab].on{display:block}
       <div class="row" data-for="ff"><label>Photo scene</label><div class="chips"><button class="chip" id="ffEdit">Edit corners &amp; hands</button><button class="chip" id="ffDelete">Delete</button></div></div>
       <div class="row" data-for="phone,galaxy,tablet,laptop,monitor,ff"><label>Fill the screen (crops art)</label><label class="switch"><input type="checkbox" id="fill"><span></span></label></div>
       <div class="row" data-for="phone,galaxy,ff"><label>Phone screen</label><div class="chips" id="screenUIChips"></div></div>
+      <div class="row" data-for="phone,galaxy,ff" id="uiInkRow"><label>Icons &amp; text</label><div class="chips" id="uiInkChips"></div></div>
       <div class="row" data-for="phone,galaxy,ff" id="uiIconsRow"><label>App icons</label><div class="chips" id="uiIconsChips"></div></div>
       <div class="row" data-for="phone,galaxy,tablet"><label>Tilt device</label><label class="switch"><input type="checkbox" id="tilt"><span></span></label></div>
       <div class="row" data-for="gallery"><label>Title on label</label><input type="text" id="title" placeholder="Untitled" maxlength="40"></div>
@@ -256,7 +257,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts (screenshots or the images themselves, newest first). Tap a tile to move or remove it. Kept only on this phone.</p>
   </section>
-  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 36</span></p></section>
+  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 37</span></p></section>
 </div>
 </main>
 
@@ -295,7 +296,7 @@ const SCENES = [
   ['gallery','Gallery'],['poster','Taped poster'],['desk','Desk print'],['tablet','Tablet'],['laptop','Laptop'],['monitor','Desktop monitor'],['shirt','T-shirt'],['mug','Mug'],['tote','Tote bag'],['clean','Clean border']
 ];
 const DEFAULTS = {scene:'frame',format:'ig45',wall:'auto',frame:'black',border:'auto',garment:'auto',quality:'hi',tilt:true,
-  title:'',blend:0.3,subject:'auto',batchMode:'carousel',capPlat:'ig',capStyle:'glitch',capApp:'Glitchlab',capMood:'',capCta:'save',capTagPlace:'caption',capAbout:'on',artSize:1,fillScreen:true,screenUI:'none',uiIcons:'glass',sig:true,sigText:'Nowhingness',sigStyle:'caps',sigPos:'br',zoom:2.5,focus:{x:.5,y:.5},pan:{x:.5,y:.5}};
+  title:'',blend:0.3,subject:'auto',batchMode:'carousel',capPlat:'ig',capStyle:'glitch',capApp:'Glitchlab',capMood:'',capCta:'save',capTagPlace:'caption',capAbout:'on',artSize:1,fillScreen:true,screenUI:'none',uiIcons:'glass',uiInk:'auto',sig:true,sigText:'Nowhingness',sigStyle:'caps',sigPos:'br',zoom:2.5,focus:{x:.5,y:.5},pan:{x:.5,y:.5}};
 let state = Object.assign({}, DEFAULTS);
 try{ const s = JSON.parse(localStorage.getItem('nw-mockup-settings')||'null'); if(s) Object.assign(state, s, {focus:{x:.5,y:.5},pan:{x:.5,y:.5}}); }catch(e){}
 function persist(){ try{ const {focus, pan, ...rest} = state; localStorage.setItem('nw-mockup-settings', JSON.stringify(rest)); }catch(e){} }
@@ -412,8 +413,12 @@ function uiStatusBar(g,sx,sy,sw,sh,col){
 function screenUI(g,sx,sy,sw,sh){
   const mode=state.screenUI; if(!mode||mode==='none'||!ART) return;
   if(sh<sw*1.3) return;                        // phones held upright only
-  const col='rgba(255,255,255,.96)';
-  g.save(); g.shadowColor='rgba(0,0,0,.5)'; g.shadowBlur=sw*0.018; g.shadowOffsetY=sw*0.002;
+  // light ink (white) for dark wallpapers, dark ink for bright ones; Auto reads the art's brightness
+  const av=ART.pal.avg, lum=0.299*av[0]+0.587*av[1]+0.114*av[2];
+  const dark=state.uiInk==='dark'||(state.uiInk!=='light'&&lum>150);
+  const col=dark?'rgba(22,22,28,.94)':'rgba(255,255,255,.96)', soft=dark?'rgba(22,22,28,.4)':'rgba(255,255,255,.45)';
+  const veil=a=>dark?`rgba(255,255,255,${a*1.9})`:`rgba(255,255,255,${a})`;
+  g.save(); g.shadowColor=dark?'rgba(255,255,255,.45)':'rgba(0,0,0,.5)'; g.shadowBlur=sw*0.018; g.shadowOffsetY=sw*0.002;
   uiStatusBar(g,sx,sy,sw,sh,col);
   const now=new Date(), day=now.toLocaleDateString('en-GB',{weekday:'long'}), date=now.toLocaleDateString('en-GB',{day:'numeric',month:'long'});
   g.fillStyle=col; g.textAlign='center'; g.textBaseline='alphabetic';
@@ -422,7 +427,7 @@ function screenUI(g,sx,sy,sw,sh){
     g.font=`200 ${sw*0.27}px system-ui, -apple-system, sans-serif`; g.fillText('9:41',sx+sw/2,sy+sh*0.125+sw*0.27);
     const r=sw*0.068, by=sy+sh*0.915;
     for(const [bx,k] of [[sx+sw*0.16,'flash'],[sx+sw*0.84,'camera']]){
-      g.save(); g.shadowColor='transparent'; g.fillStyle='rgba(20,20,24,.35)'; g.beginPath(); g.arc(bx,by,r,0,Math.PI*2); g.fill(); g.restore();
+      g.save(); g.shadowColor='transparent'; g.fillStyle=dark?'rgba(255,255,255,.55)':'rgba(20,20,24,.35)'; g.beginPath(); g.arc(bx,by,r,0,Math.PI*2); g.fill(); g.restore();
       uiGlyph(g,k,bx,by,r*1.15,col);
     }
   } else {
@@ -434,21 +439,23 @@ function screenUI(g,sx,sy,sw,sh){
     const icon=(i,cx,cy,label)=>{
       const [k,name]=UI_APPS[i%UI_APPS.length], x=cx-is/2, y=cy-is/2, rr=is*0.3;
       g.save();
-      if(style==='glass'){ g.fillStyle='rgba(255,255,255,.24)'; rrect(g,x,y,is,is,rr); g.fill(); g.shadowColor='transparent'; g.strokeStyle='rgba(255,255,255,.4)'; g.lineWidth=sw*0.003; g.stroke(); }
-      else if(style==='colour'){ const t=tints[i%4], gr=g.createLinearGradient(x,y,x+is,y+is); gr.addColorStop(0,rgb(mix(t,[255,255,255],.18))); gr.addColorStop(1,rgb(mix(t,[0,0,0],.2))); g.fillStyle=gr; rrect(g,x,y,is,is,rr); g.fill(); }
+      let gc=col;
+      if(style==='solid'){ g.fillStyle=dark?'rgba(22,22,28,.9)':'rgba(255,255,255,.94)'; rrect(g,x,y,is,is,rr); g.fill(); gc=dark?'rgba(255,255,255,.96)':'rgba(22,22,28,.9)'; }
+      else if(style==='glass'){ g.fillStyle=veil(.24); rrect(g,x,y,is,is,rr); g.fill(); g.shadowColor='transparent'; g.strokeStyle=veil(.4); g.lineWidth=sw*0.003; g.stroke(); }
+      else if(style==='colour'){ const t=tints[i%4], gr=g.createLinearGradient(x,y,x+is,y+is); gr.addColorStop(0,rgb(mix(t,[255,255,255],.18))); gr.addColorStop(1,rgb(mix(t,[0,0,0],.2))); g.fillStyle=gr; rrect(g,x,y,is,is,rr); g.fill(); gc='rgba(255,255,255,.96)'; }
       g.restore();
-      uiGlyph(g,k,cx,cy,is*(style==='mono'?0.95:0.78),col);
+      g.save(); if(gc!==col) g.shadowColor='transparent'; uiGlyph(g,k,cx,cy,is*(style==='mono'?0.95:0.78),gc); g.restore();
       if(label){ g.fillStyle=col; g.textAlign='center'; g.font=`600 ${lab}px system-ui, -apple-system, sans-serif`; g.fillText(name,cx,cy+is/2+lab*1.35); }
     };
     // two rows above the dock, the dock, page dots, home bar
     const dockY=sy+sh*0.885, row2=dockY-is*1.95, row1=row2-is*1.6;
     [4,5,6,7].forEach((a,i)=>icon(a+4,cols[i],row1,true)); [4,5,6,7].forEach((a,i)=>icon(a,cols[i],row2,true));
-    g.save(); g.shadowColor='transparent'; g.fillStyle='rgba(255,255,255,.18)'; rrect(g,sx+sw*0.04,dockY-is*0.72,sw*0.92,is*1.44,is*0.5); g.fill(); g.restore();
+    g.save(); g.shadowColor='transparent'; g.fillStyle=veil(.18); rrect(g,sx+sw*0.04,dockY-is*0.72,sw*0.92,is*1.44,is*0.5); g.fill(); g.restore();
     [0,1,2,3].forEach((a,i)=>icon(a,cols[i],dockY,false));
-    for(let i=0;i<3;i++){ g.fillStyle=i===0?col:'rgba(255,255,255,.45)'; g.beginPath(); g.arc(sx+sw/2+(i-1)*sw*0.03,dockY-is*1.02,sw*0.008,0,Math.PI*2); g.fill(); }
+    for(let i=0;i<3;i++){ g.fillStyle=i===0?col:soft; g.beginPath(); g.arc(sx+sw/2+(i-1)*sw*0.03,dockY-is*1.02,sw*0.008,0,Math.PI*2); g.fill(); }
   }
   // home indicator
-  g.shadowColor='transparent'; g.fillStyle='rgba(255,255,255,.85)'; rrect(g,sx+sw*0.36,sy+sh*0.982,sw*0.28,sh*0.006,sh*0.003); g.fill();
+  g.shadowColor='transparent'; g.fillStyle=col; rrect(g,sx+sw*0.36,sy+sh*0.982,sw*0.28,sh*0.006,sh*0.003); g.fill();
   g.restore();
 }
 function screenArt(ctx,sx,sy,sw,sh,sr,dress){
@@ -1228,6 +1235,7 @@ function refresh(){
   raf=requestAnimationFrame(()=>{
     document.querySelectorAll('.row[data-for]').forEach(r=>{ r.style.display = r.dataset.for.split(',').includes(String(state.scene).startsWith('ff:')?'ff':state.scene)?'':'none'; });
     if(state.screenUI!=='home' && $('uiIconsRow')) $('uiIconsRow').style.display='none';
+    if((!state.screenUI||state.screenUI==='none') && $('uiInkRow')) $('uiInkRow').style.display='none';
     const canDrag = (isScreenScene(state.scene) && state.fillScreen) || state.scene==='custom';
     $('dragHint').textContent = state.scene==='custom' ? 'Drag the pink corners onto the spot in your photo where the art should go.' : 'Drag the picture to choose which part fills the screen.';
     $('dragHint').hidden = !(ART && canDrag); $('preview').style.touchAction = canDrag?'none':'auto';
@@ -1295,7 +1303,8 @@ chips($('wallChips'),[['auto','Auto'],['light','Light'],['warm','Warm'],['dark',
 chips($('frameChips'),[['black','Black'],['white','White'],['oak','Oak'],['none','None']],'frame');
 chips($('borderChips'),[['auto','Auto'],['white','White'],['black','Black'],['colour','From art']],'border');
 chips($('screenUIChips'),[['none','Wallpaper only'],['lock','Lock screen'],['home','Home screen']],'screenUI');
-chips($('uiIconsChips'),[['glass','Glass'],['colour','From art'],['mono','Outline']],'uiIcons');
+chips($('uiIconsChips'),[['glass','Glass'],['solid','Solid'],['colour','From art'],['mono','Outline']],'uiIcons');
+chips($('uiInkChips'),[['auto','Auto'],['light','Light (dark wallpaper)'],['dark','Dark (bright wallpaper)']],'uiInk');
 chips($('garmentChips'),[['auto','Auto'],['white','White'],['black','Black'],['colour','From art']],'garment');
 chips($('sigStyleChips'),[['caps','CAPS'],['script','Script'],['mono','mono']],'sigStyle');
 chips($('sigPosChips'),[['bl','Left'],['bc','Centre'],['br','Right']],'sigPos');
@@ -1866,8 +1875,8 @@ $('title').addEventListener('input',()=>{ $('capTitle').value=state.title; build
 $('sigText').addEventListener('input',buildCaption);
 $('capMood').value=state.capMood; $('capMood').oninput=e=>{ state.capMood=e.target.value; capRefresh(); };
 /* ---------- My looks: saved sets of settings, one tap to switch ---------- */
-const LOOK_KEYS=['scene','format','quality','wall','frame','border','garment','screenUI','uiIcons','tilt','artSize','fillScreen','blend','sig','sigText','sigStyle','sigPos','zoom','capPlat','capApp','capCta','capTagPlace','capAbout'];
-const CHIP_KEYS={sceneChips:'scene',formatChips:'format',qualityChips:'quality',wallChips:'wall',frameChips:'frame',borderChips:'border',garmentChips:'garment',screenUIChips:'screenUI',uiIconsChips:'uiIcons',sigStyleChips:'sigStyle',sigPosChips:'sigPos',capPlatChips:'capPlat',capAppChips:'capApp',capCtaChips:'capCta',capTagPlaceChips:'capTagPlace',capAboutChips:'capAbout'};
+const LOOK_KEYS=['scene','format','quality','wall','frame','border','garment','screenUI','uiIcons','uiInk','tilt','artSize','fillScreen','blend','sig','sigText','sigStyle','sigPos','zoom','capPlat','capApp','capCta','capTagPlace','capAbout'];
+const CHIP_KEYS={sceneChips:'scene',formatChips:'format',qualityChips:'quality',wallChips:'wall',frameChips:'frame',borderChips:'border',garmentChips:'garment',screenUIChips:'screenUI',uiIconsChips:'uiIcons',uiInkChips:'uiInk',sigStyleChips:'sigStyle',sigPosChips:'sigPos',capPlatChips:'capPlat',capAppChips:'capApp',capCtaChips:'capCta',capTagPlaceChips:'capTagPlace',capAboutChips:'capAbout'};
 function loadLooks(){ try{ return JSON.parse(localStorage.getItem('nw-looks')||'[]'); }catch(e){ return []; } }
 function storeLooks(l){ try{ localStorage.setItem('nw-looks',JSON.stringify(l)); return true; }catch(e){ toast('Could not save on this device'); return false; } }
 function currentLook(){ const o={}; for(const k of LOOK_KEYS) o[k]=state[k]; return o; }
