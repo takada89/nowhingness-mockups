@@ -22,6 +22,7 @@ A mockup maker that runs in your phone's browser. Pick a piece from your gallery
 ## Layout (Version 24)
 
 - The preview stays at the top while you scroll. Tap ⤢ to make it bigger.
+- Tidier phone layout (Version 39): the preview shrinks while you scroll the settings, the tabs and settings stay hidden until you pick art, My looks only shows on the Scene tab, rows with many choices list them under their name, and the hints are shorter.
 - Four tabs under the preview: **Scene** (scenes, size, look), **Brand** (signature, carousel), **Caption**, **Batch**. The app remembers your last tab.
 - Scenes show as a grid of small previews with your own art.
 - In Caption, the title and ✦ AI titles come first.

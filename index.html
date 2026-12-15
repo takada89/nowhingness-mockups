@@ -40,6 +40,10 @@ h2{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--mute
 .row:last-child{border-bottom:0}
 .row label{color:var(--text)}
 .row .chips{margin:0;padding:0;justify-content:flex-end;flex-wrap:wrap}
+.row.stack{flex-direction:column;align-items:stretch;gap:8px}
+.row.stack .chips{justify-content:flex-start}
+#formatChips{flex-wrap:wrap;overflow-x:visible}
+body.noart .controls,body.noart #tabs,body.noart #dragHint{display:none}
 .panel{background:var(--panel);border-radius:14px;padding:4px 14px}
 input[type=text]{background:var(--chip);border:0;border-radius:10px;color:var(--text);font:inherit;padding:9px 12px;width:60%}
 input[type=range]{width:55%;accent-color:var(--accent)}
@@ -114,6 +118,9 @@ section[data-tab].on{display:block}
   #preview{max-height:38vh}
   .stage.big #preview{max-height:68vh}
   body.feed-on .stage:not(.big) #preview{max-height:20vh}
+  #preview{transition:max-height .2s ease}
+  body.scrolled .stage:not(.big) #preview{max-height:24vh}
+  body.scrolled .stage:not(.big) #dragHint{display:none}
   .preview-wrap{min-height:140px}
 }
 @media (min-width:900px){ .expand{display:none} }
@@ -128,7 +135,7 @@ section[data-tab].on{display:block}
 }
 </style>
 </head>
-<body>
+<body class="noart">
 <header>
   <h1><span>NOWHINGNESS</span> MOCKUPS</h1>
   <button class="ghost" id="pickBtn2" hidden>Change art</button>
@@ -151,13 +158,13 @@ section[data-tab].on{display:block}
     <div class="looks-head"><h2>My looks</h2><button class="ghost small" id="looksEdit" hidden>Edit</button></div>
     <div class="chips" id="looksChips"></div>
     <div id="looksManage" hidden></div>
-    <p class="hint" id="looksHint">Save your favourite scene, size, signature and caption settings as a look, then switch with one tap. Your art, title and mood stay as they are.</p>
+    <p class="hint" id="looksHint">Save these settings as a look to reuse with one tap. Your art and caption stay as they are.</p>
   </section>
   <section data-tab="scene">
     <h2>Scene</h2>
     <div class="chips" id="sceneChips"></div>
     <div class="btnrow"><button class="chip" id="openTemplates">📷 Make a scene from your own photo</button></div>
-    <p class="hint" style="margin-top:6px">Opens Photo templates: upload a photo of your phone, laptop or wall, it finds the screens, and templates you save there show up here as 📷 scenes.</p>
+    <p class="hint" style="margin-top:6px">Use a photo of a real phone, laptop or wall. Saved ones show up here as 📷 scenes.</p>
   </section>
   <section data-tab="scene">
     <h2>Size</h2>
@@ -241,14 +248,14 @@ section[data-tab].on{display:block}
   <section data-tab="batch">
     <h2>Batch: several pieces at once</h2>
     <div class="panel" style="padding:12px 14px">
-      <div class="hint" style="margin-top:0">Pick several pieces. Each one gets the carousel (full piece, an automatic close-up, and the scene you chose above), a title and a caption, using all your current settings.</div>
+      <div class="hint" style="margin-top:0">Pick several pieces. Each gets its carousel, a title and a caption, with your current settings.</div>
       <div class="row"><label>Include</label><div class="chips" id="batchModeChips"></div></div>
       <button class="btn primary" id="batchBtn" style="width:100%;margin-top:8px">Pick pieces for batch</button>
     </div>
   </section>
   <section data-tab="feed">
     <h2>Feed preview</h2>
-    <p class="hint" style="margin-top:0">How your profile grid looks with this post on top. Instagram shows grid tiles as 3:4, so a little of the top and bottom of a 4:5 post is hidden there.</p>
+    <p class="hint" style="margin-top:0">Your profile grid with this post on top. Instagram crops grid tiles to 3:4.</p>
     <div class="row"><label>Next post shows</label><div class="chips" id="feedCoverChips"></div></div>
     <div class="feed-grid" id="feedGrid"></div>
     <div class="btnrow">
@@ -257,7 +264,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts (screenshots or the images themselves, newest first). Tap a tile to move or remove it. Kept only on this phone.</p>
   </section>
-  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 38</span></p></section>
+  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 39</span></p></section>
 </div>
 </main>
 
@@ -1232,6 +1239,7 @@ function sceneThumbs(force){
   setTimeout(step,250);
 }
 function refresh(){
+  document.body.classList.toggle('noart',!ART);
   try{ qualityHint(); }catch(e){}
   try{ sceneThumbs(); }catch(e){}
   cancelAnimationFrame(raf);
@@ -1270,6 +1278,7 @@ function drawFocus(){
 function chips(el,items,key){
   el.innerHTML='';
   const grid=el.id==='sceneChips'; el.classList.toggle('grid',grid);
+  const row=el.closest('.row'); if(row) row.classList.toggle('stack', items.length>3 || items.reduce((n,i)=>n+String(i[1]).length,0)>24);
   for(const [val,label] of items){
     const b=document.createElement('button'); b.className='chip'; b.dataset.val=val;
     if(grid){ const cv=document.createElement('canvas'); cv.width=4; cv.height=5; const sp=document.createElement('span'); sp.textContent=label; b.append(cv,sp); }
@@ -1284,6 +1293,7 @@ chips($('sceneChips'),SCENES,'scene');
 function showTab(t){ document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));
   document.querySelectorAll('section[data-tab]').forEach(x=>x.classList.toggle('on',x.dataset.tab===t));
   document.body.classList.toggle('feed-on',t==='feed');
+  document.querySelector('section.looks').hidden = t!=='scene';
   try{ localStorage.setItem('nw-tab',t); }catch(e){} if(t==='brand') refresh(); if(t==='feed') feedRender(); }
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{ showTab(b.dataset.t); window.scrollTo({top:Math.min(window.scrollY,$('tabs').offsetTop),behavior:'smooth'}); });
 let tab0='scene'; try{ tab0=localStorage.getItem('nw-tab')||'scene'; }catch(e){} showTab(['scene','brand','caption','batch','feed'].includes(tab0)?tab0:'scene');
@@ -1300,14 +1310,14 @@ loadPhotoTemplates();
 chips($('formatChips'),Object.entries(FORMATS).map(([k,v])=>[k,v.label]),'format');
 chips($('qualityChips'),[['hi','High (2×)'],['std','Standard']],'quality');
 function qualityHint(){ const F=FORMATS[state.format], k=state.quality==='std'?1:2;
-  $('qualityHint').textContent=`Saves at ${F.w*k} × ${F.h*k} px`+(k>1?'. Sharper art and crisper detail; Instagram still shows it up to 1080 wide, but uploads from a bigger file look cleaner.':'. Smaller files, quicker to save.'); }
+  $('qualityHint').textContent=`Saves at ${F.w*k} × ${F.h*k} px`+(k>1?'. Sharper on Instagram.':'. Smaller files.'); }
 qualityHint();
 chips($('wallChips'),[['auto','Auto'],['light','Light'],['warm','Warm'],['dark','Dark']],'wall');
 chips($('frameChips'),[['black','Black'],['white','White'],['oak','Oak'],['none','None']],'frame');
 chips($('borderChips'),[['auto','Auto'],['white','White'],['black','Black'],['colour','From art']],'border');
 chips($('screenUIChips'),[['none','Wallpaper only'],['lock','Lock screen'],['home','Home screen']],'screenUI');
 chips($('uiIconsChips'),[['vivid','Colourful'],['glass','Glass'],['solid','Solid'],['colour','From art'],['mono','Outline']],'uiIcons');
-chips($('uiInkChips'),[['auto','Auto'],['light','Light (dark wallpaper)'],['dark','Dark (bright wallpaper)']],'uiInk');
+chips($('uiInkChips'),[['auto','Auto'],['light','White'],['dark','Black']],'uiInk');
 chips($('garmentChips'),[['auto','Auto'],['white','White'],['black','Black'],['colour','From art']],'garment');
 chips($('sigStyleChips'),[['caps','CAPS'],['script','Script'],['mono','mono']],'sigStyle');
 chips($('sigPosChips'),[['bl','Left'],['bc','Centre'],['br','Right']],'sigPos');
@@ -1754,6 +1764,7 @@ function applyLook(){
   $('capStyleChips').querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed',c.dataset.val===state.capStyle));
   setLookLine(); showTitleIdeas(); buildCaption();
 }
+addEventListener('scroll',()=>{ const c=document.body.classList; if(scrollY>120) c.add('scrolled'); else if(scrollY<4) c.remove('scrolled'); },{passive:true}); // gap avoids flicker as the preview shrinks
 function onArtLoaded(){
   const look=inspect(ART.img); LOOK=look; titleSeed=Math.floor(Math.random()*1e6)+1;
   state.title=''; $('capTitle').value=''; $('title').value='';
