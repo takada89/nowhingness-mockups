@@ -264,7 +264,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts (screenshots or the images themselves, newest first). Tap a tile to move or remove it. Kept only on this phone.</p>
   </section>
-  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 39</span></p></section>
+  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 40</span></p></section>
 </div>
 </main>
 
@@ -603,144 +603,221 @@ function productColor(kind){
     case 'black': return [24,24,27];
     case 'colour': return mix(p.vivid,[18,18,20],.4);
     default:
-      if(kind==='tote') return [226,214,190];            // natural canvas
+      if(kind==='tote') return [218,204,176];            // natural canvas
       if(kind==='mug') return [244,243,240];
       return lum(p.avg)>0.55?[26,26,29]:[240,239,235];
   }
 }
+/* ---------- products: drawn flat, then folded, lit and textured pixel by pixel ---------- */
+function offLayer(W,H){ const c=document.createElement('canvas'); c.width=Math.round(W*S); c.height=Math.round(H*S); const g=c.getContext('2d',{willReadFrequently:true}); g.setTransform(S,0,0,S,0,0); g.imageSmoothingEnabled=true; g.imageSmoothingQuality='high'; return [c,g]; }
+// soft ridges (+a) and valleys (-a) along short segments, in scene units; a is relative to the fold's width, so a≈1 is a steep fold
+function foldField(W,H,folds,gs){
+  const cw=Math.ceil(W*S/gs)+3, ch=Math.ceil(H*S/gs)+3, f=new Float32Array(cw*ch), k=S/gs;
+  for(const d of folds){
+    const x1=d[0]*k, y1=d[1]*k, x2=d[2]*k, y2=d[3]*k, w=Math.max(0.6,d[4]*k), amp=d[5]*d[4]*S;
+    const vx=x2-x1, vy=y2-y1, L2=vx*vx+vy*vy||1, r=w*3;
+    const gx0=Math.max(0,Math.floor(Math.min(x1,x2)-r)), gx1=Math.min(cw-1,Math.ceil(Math.max(x1,x2)+r));
+    const gy0=Math.max(0,Math.floor(Math.min(y1,y2)-r)), gy1=Math.min(ch-1,Math.ceil(Math.max(y1,y2)+r));
+    for(let gy=gy0;gy<=gy1;gy++) for(let gx=gx0;gx<=gx1;gx++){
+      let t=((gx-x1)*vx+(gy-y1)*vy)/L2; t=t<0?0:t>1?1:t;
+      const dx=gx-(x1+vx*t), dy=gy-(y1+vy*t), taper=Math.pow(Math.sin(Math.PI*(0.08+0.84*t)),0.7);
+      f[gy*cw+gx]+=amp*taper*Math.exp(-(dx*dx+dy*dy)/(w*w));
+    }
+  }
+  return {f,cw,ch,gs};
+}
+// light the layer from its fold field: shading, print pulled into folds, rolled edges, cloth texture
+function relightCloth(cv,F,o){
+  const g=cv.getContext('2d'), W=cv.width, H=cv.height; if(!W||!H) return;
+  const src=g.getImageData(0,0,W,H), s=src.data, out=g.createImageData(W,H), d=out.data;
+  // rolled edges: how deep inside the shape each pixel is
+  const [ec,eg]=[document.createElement('canvas'),null]; ec.width=W; ec.height=H; const ex=ec.getContext('2d',{willReadFrequently:true});
+  ex.filter=`blur(${Math.max(1,o.edge*S)}px)`; ex.drawImage(cv,0,0); const ed=ex.getImageData(0,0,W,H).data;
+  const {f,cw,ch,gs}=F, L=o.light, warp=o.warp*S, tex=o.tex, per=Math.max(2,o.texSize*S), texA=o.texAmt*Math.min(1,(per-1.5)/2.5);
+  const R=rng(7); const grain=new Float32Array(4096); for(let i=0;i<4096;i++) grain[i]=R()-0.5;
+  const hAt=(x,y)=>{ const fx=x/gs+1, fy=y/gs+1, ix=fx|0, iy=fy|0, tx=fx-ix, ty=fy-iy, i=iy*cw+ix;
+    return (f[i]*(1-tx)+f[i+1]*tx)*(1-ty)+(f[i+cw]*(1-tx)+f[i+cw+1]*tx)*ty; };
+  const st=Math.max(1,gs/2);
+  for(let y=0;y<H;y++){
+    for(let x=0;x<W;x++){
+      const i=(y*W+x)*4, a=s[i+3]; if(!a) continue;
+      const hx=(hAt(Math.min(W-1,x+st),y)-hAt(Math.max(0,x-st),y))/(2*st), hy=(hAt(x,Math.min(H-1,y+st))-hAt(x,Math.max(0,y-st)))/(2*st);
+      const nl=1/Math.sqrt(hx*hx+hy*hy+1), dif=Math.max(0,(-hx*L[0]-hy*L[1]+L[2])*nl)/L[2];
+      const h=hAt(x,y)/(S*o.unit), e=ed[i+3]/255;
+      let sh=1+(dif-1)*o.strength+h*o.ao;
+      sh*=o.edgeDark+(1-o.edgeDark)*Math.min(1,e*1.6);
+      if(tex==='jersey') sh*=1+texA*Math.sin(x*6.283/per);
+      else if(tex==='canvas') sh*=1+texA*Math.sin(x*6.283/per)*Math.sin(y*6.283/per)*1.4;
+      sh+=grain[(x*7+y*131)&4095]*o.grain;
+      const hi=Math.max(0,dif-1)*o.sheen*255;
+      // the print and the cloth sink into the folds a little
+      let sx=Math.round(x+hx*warp), sy=Math.round(y+hy*warp), j=i;
+      if(sx>=0&&sy>=0&&sx<W&&sy<H){ const k=(sy*W+sx)*4; if(s[k+3]) j=k; }
+      d[i]=s[j]*sh+hi; d[i+1]=s[j+1]*sh+hi; d[i+2]=s[j+2]*sh+hi; d[i+3]=a;
+    }
+  }
+  g.putImageData(out,0,0);
+}
+function pasteLayer(ctx,cv,blur,ox,oy,col){ ctx.save(); ctx.setTransform(1,0,0,1,0,0); shadow(ctx,blur,ox,oy,col); ctx.drawImage(cv,0,0); ctx.restore(); }
+function stitch(g,pts,w,col,dash){ g.save(); g.strokeStyle=col; g.lineWidth=w; g.setLineDash([dash,dash*0.8]); g.beginPath(); g.moveTo(...pts[0]); for(let i=1;i<pts.length;i++) g.lineTo(...pts[i]); g.stroke(); g.restore(); }
+const LIGHT_TL=(()=>{ const v=[-0.42,-0.55,0.72], n=Math.hypot(...v); return v.map(c=>c/n); })();
+
 function surface(ctx,W,H,base){                           // soft studio surface for flat-lays
   ctx.fillStyle=rgb(base); ctx.fillRect(0,0,W,H);
-  const g=ctx.createRadialGradient(W*0.45,H*0.35,0,W/2,H/2,Math.hypot(W,H)*0.65);
-  g.addColorStop(0,'rgba(255,255,255,.18)'); g.addColorStop(1,'rgba(0,0,0,.22)'); ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+  const g=ctx.createRadialGradient(W*0.4,H*0.3,0,W/2,H/2,Math.hypot(W,H)*0.65);
+  g.addColorStop(0,'rgba(255,255,255,.2)'); g.addColorStop(1,'rgba(0,0,0,.26)'); ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
   noise(ctx,W,H,.07);
 }
 function shirtPath(ctx,cx,top,w){
   const P=(x,y)=>[cx+x*w,top+y*w];
   ctx.beginPath();
-  ctx.moveTo(...P(-0.1,0));
-  ctx.lineTo(...P(-0.31,0.045));
-  ctx.lineTo(...P(-0.5,0.27));
-  ctx.lineTo(...P(-0.375,0.375));
-  ctx.lineTo(...P(-0.305,0.31));
-  ctx.quadraticCurveTo(...P(-0.32,0.75),...P(-0.315,1.13));
-  ctx.quadraticCurveTo(...P(0,1.155),...P(0.315,1.13));
-  ctx.quadraticCurveTo(...P(0.32,0.75),...P(0.305,0.31));
-  ctx.lineTo(...P(0.375,0.375));
-  ctx.lineTo(...P(0.5,0.27));
-  ctx.lineTo(...P(0.31,0.045));
-  ctx.lineTo(...P(0.1,0));
-  ctx.quadraticCurveTo(...P(0,0.11),...P(-0.1,0));
+  ctx.moveTo(...P(-0.105,0.005));
+  ctx.quadraticCurveTo(...P(-0.2,0.02),...P(-0.3,0.055));            // shoulder slope
+  ctx.quadraticCurveTo(...P(-0.42,0.13),...P(-0.505,0.29));          // sleeve top
+  ctx.quadraticCurveTo(...P(-0.45,0.33),...P(-0.37,0.385));          // sleeve hem
+  ctx.quadraticCurveTo(...P(-0.33,0.35),...P(-0.305,0.325));         // underarm
+  ctx.bezierCurveTo(...P(-0.325,0.55),...P(-0.3,0.85),...P(-0.32,1.125)); // side, a little waist
+  ctx.quadraticCurveTo(...P(0,1.16),...P(0.32,1.125));               // hem
+  ctx.bezierCurveTo(...P(0.3,0.85),...P(0.325,0.55),...P(0.305,0.325));
+  ctx.quadraticCurveTo(...P(0.33,0.35),...P(0.37,0.385));
+  ctx.quadraticCurveTo(...P(0.45,0.33),...P(0.505,0.29));
+  ctx.quadraticCurveTo(...P(0.42,0.13),...P(0.3,0.055));
+  ctx.quadraticCurveTo(...P(0.2,0.02),...P(0.105,0.005));
+  ctx.bezierCurveTo(...P(0.07,0.1),...P(-0.07,0.1),...P(-0.105,0.005)); // front neckline
   ctx.closePath();
-}
-function fabricShade(ctx,x,y,w,h,dark){                   // folds and soft light over fabric + print
-  ctx.save();
-  ctx.globalCompositeOperation='multiply';
-  let g=ctx.createLinearGradient(x,0,x+w,0);
-  g.addColorStop(0,'rgba(0,0,0,.22)'); g.addColorStop(.18,'rgba(0,0,0,0)'); g.addColorStop(.5,'rgba(0,0,0,.04)'); g.addColorStop(.82,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,0,.25)');
-  ctx.fillStyle=g; ctx.fillRect(x,y,w,h);
-  for(const [fx,fy,fr,a] of [[0.3,0.62,0.22,.10],[0.72,0.38,0.18,.08],[0.55,0.9,0.25,.09]]){
-    g=ctx.createRadialGradient(x+w*fx,y+h*fy,0,x+w*fx,y+h*fy,w*fr); g.addColorStop(0,`rgba(0,0,0,${a})`); g.addColorStop(1,'rgba(0,0,0,0)');
-    ctx.fillStyle=g; ctx.fillRect(x,y,w,h);
-  }
-  ctx.globalCompositeOperation='screen';
-  g=ctx.createLinearGradient(x,y,x+w*0.6,y+h); g.addColorStop(0,`rgba(255,255,255,${dark?.10:.06})`); g.addColorStop(1,'rgba(255,255,255,0)');
-  ctx.fillStyle=g; ctx.fillRect(x,y,w,h);
-  ctx.restore();
 }
 function shirtScene(ctx,W,H){
   const u=Math.min(W,H), col=productColor('shirt'), dark=lum(col)<0.4;
   surface(ctx,W,H,dark?[214,211,204]:mix(ART.pal.vivid,[60,60,64],.75));
-  const w=Math.min(W*0.9, H*0.86/1.155), top=(H-w*1.155)/2, cx=W/2;
-  ctx.save(); shadow(ctx,u*0.04,0,u*0.015,'rgba(0,0,0,.35)'); ctx.fillStyle=rgb(col); shirtPath(ctx,cx,top,w); ctx.fill(); noShadow(ctx);
-  ctx.clip();
-  // inside of the back neck + collar rib
-  ctx.fillStyle=rgb(mix(col,[0,0,0],.25)); ctx.beginPath(); ctx.ellipse(cx,top,w*0.1,w*0.06,0,0,Math.PI); ctx.fill();
-  ctx.strokeStyle=rgb(mix(col,dark?[255,255,255]:[0,0,0],.12)); ctx.lineWidth=w*0.018; ctx.beginPath();
-  ctx.moveTo(cx-w*0.1,top); ctx.quadraticCurveTo(cx,top+w*0.11,cx+w*0.1,top); ctx.stroke();
-  // seams
-  ctx.strokeStyle=rgb(mix(col,[0,0,0],.12)); ctx.lineWidth=w*0.003;
-  for(const sgn of [-1,1]){ ctx.beginPath(); ctx.moveTo(cx+sgn*w*0.305,top+w*0.31); ctx.lineTo(cx+sgn*w*0.31,top+w*0.045); ctx.stroke(); }
-  ctx.beginPath(); ctx.moveTo(cx-w*0.32,top+w*1.1); ctx.quadraticCurveTo(cx,top+w*1.125,cx+w*0.32,top+w*1.1); ctx.stroke();
-  // print
-  const r=fit(ART.w,ART.h,w*0.44*Math.min(1.2,state.artSize),w*0.55*Math.min(1.2,state.artSize));
-  ctx.save(); ctx.globalAlpha=0.96; art(ctx,cx-r.w/2,top+w*0.2,r.w,r.h); ctx.restore();
-  fabricShade(ctx,cx-w*0.5,top,w,w*1.16,dark);
-  noise(ctx,W,H,dark?.06:.1);
-  ctx.restore();
+  const w=Math.min(W*0.9, H*0.86/1.16), top=(H-w*1.16)/2, cx=W/2, P=(x,y)=>[cx+x*w,top+y*w];
+  const [cv,g]=offLayer(W,H);
+  g.fillStyle=rgb(col); shirtPath(g,cx,top,w); g.fill(); g.save(); g.clip();
+  // back of the neck seen through the opening, with a small label
+  g.fillStyle=rgb(mix(col,[0,0,0],dark?.35:.2)); g.beginPath(); g.moveTo(...P(-0.105,0.005)); g.bezierCurveTo(...P(-0.07,0.075),...P(0.07,0.075),...P(0.105,0.005)); g.quadraticCurveTo(...P(0,-0.03),...P(-0.105,0.005)); g.fill();
+  g.fillStyle=dark?'rgba(255,255,255,.55)':'rgba(40,40,44,.5)'; g.fillRect(...P(-0.022,0.018),w*0.044,w*0.03);
+  // rib collar: a band with its own edge lines
+  g.lineCap='round';
+  g.strokeStyle=rgb(mix(col,dark?[255,255,255]:[0,0,0],dark?.06:.07)); g.lineWidth=w*0.028;
+  g.beginPath(); g.moveTo(...P(-0.112,0.012)); g.bezierCurveTo(...P(-0.075,0.112),...P(0.075,0.112),...P(0.112,0.012)); g.stroke();
+  stitch(g,[P(-0.125,0.03),P(-0.09,0.09),P(-0.04,0.118),P(0,0.123),P(0.04,0.118),P(0.09,0.09),P(0.125,0.03)],w*0.0022,rgb(mix(col,[0,0,0],.22)),w*0.006);
+  // print, drawn into the cloth
+  const k=Math.min(1.2,state.artSize), r=fit(ART.w,ART.h,w*0.42*k,w*0.52*k);
+  g.save(); g.globalAlpha=dark?0.93:0.9; if(!dark) g.globalCompositeOperation='multiply'; art(g,cx-r.w/2,top+w*0.21,r.w,r.h); g.restore();
+  // twin-needle stitching on the hem and sleeves, shoulder seams
+  const sc=rgb(mix(col,[0,0,0],dark?.3:.16)), sw=w*0.0022, dl=w*0.006;
+  for(const off of [0.045,0.055]){ const pts=[]; for(let t=0;t<=24;t++){ const xx=-0.315+0.63*t/24; pts.push(P(xx,1.125-off+0.035*(1-Math.pow(xx/0.32,2)))); } stitch(g,pts,sw,sc,dl); }
+  for(const s of [-1,1]) for(const off of [0.035,0.045]){ stitch(g,[P(s*(0.49-off*0.6),0.3+off*0.25),P(s*(0.385-off*0.3),0.375-off*0.6)],sw,sc,dl); }
+  for(const s of [-1,1]){ g.strokeStyle=rgb(mix(col,[0,0,0],.12)); g.lineWidth=w*0.0025; g.beginPath(); g.moveTo(...P(s*0.3,0.058)); g.quadraticCurveTo(...P(s*0.33,0.2),...P(s*0.305,0.325)); g.stroke(); }
+  g.restore();
+  // folds of a shirt laid flat: under the arms, across the chest and near the hem, plus small random creases
+  const fw=w, F=[
+    [-0.3,0.34,-0.13,0.58,0.03,-0.9],[0.3,0.34,0.15,0.55,0.028,-0.8],
+    [-0.27,0.72,0.2,0.64,0.07,0.55],[-0.29,0.97,0.06,0.9,0.04,-0.7],[0.02,1.05,0.3,0.99,0.035,0.6],
+    [0.1,0.4,0.14,0.95,0.1,0.3],[-0.38,0.13,-0.47,0.28,0.025,0.7],[0.37,0.14,0.45,0.29,0.025,0.6],
+    [-0.12,0.03,-0.28,0.1,0.025,0.5],[0.12,0.03,0.27,0.09,0.025,0.45]];
+  const R=rng(11); for(let i=0;i<7;i++){ const x=-0.24+R()*0.48, y=0.25+R()*0.8, an=(R()-0.5)*0.9, l=0.1+R()*0.16; F.push([x,y,x+Math.cos(an)*l,y+Math.sin(an)*l,0.012+R()*0.01,(R()<0.5?-1:1)*(0.25+R()*0.3)]); }
+  F.push([-0.2,0.45,-0.1,0.5,0.16,0.25],[0.15,0.8,0.22,0.85,0.18,-0.2],[-0.1,1.0,0.0,1.02,0.14,0.18]);
+  const field=foldField(W,H,F.map(q=>[cx+q[0]*fw,top+q[1]*fw,cx+q[2]*fw,top+q[3]*fw,q[4]*fw,q[5]]),Math.max(2,Math.round(3*S)));
+  relightCloth(cv,field,{light:LIGHT_TL,strength:dark?0.6:0.42,ao:0.06,unit:w*0.04,warp:w*0.008,edge:w*0.014,edgeDark:dark?0.78:0.88,sheen:dark?0.05:0.01,tex:'jersey',texSize:u*0.0026,texAmt:dark?0.04:0.02,grain:dark?0.05:0.03});
+  pasteLayer(ctx,cv,u*0.035,u*0.006,u*0.012,'rgba(0,0,0,.32)');
   signature(ctx,W,H,'rgba(255,255,255,.8)');
 }
 function mugScene(ctx,W,H){
   const u=Math.min(W,H), wall=wallColor(), deskY=H*(W/H>1.3?0.7:0.64), col=productColor('mug');
   ctx.fillStyle=rgb(wall); ctx.fillRect(0,0,W,deskY); wallLight(ctx,W,deskY,.3);
   const dg=ctx.createLinearGradient(0,deskY,0,H); dg.addColorStop(0,'#cdb79c'); dg.addColorStop(1,'#a2876a');
-  ctx.fillStyle=dg; ctx.fillRect(0,deskY,W,H-deskY); ctx.fillStyle='rgba(255,255,255,.35)'; ctx.fillRect(0,deskY,W,u*0.003);
+  ctx.fillStyle=dg; ctx.fillRect(0,deskY,W,H-deskY);
+  // wood grain on the desk
+  ctx.save(); const R=rng(5); ctx.globalAlpha=.08; ctx.strokeStyle='#5a4028';
+  for(let i=0;i<40;i++){ const y=deskY+(H-deskY)*R(); ctx.lineWidth=u*(0.001+R()*0.003); ctx.beginPath(); ctx.moveTo(0,y); ctx.bezierCurveTo(W*0.3,y+u*0.01*(R()-0.5),W*0.7,y+u*0.01*(R()-0.5),W,y+u*0.008*(R()-0.5)); ctx.stroke(); }
+  ctx.restore(); ctx.fillStyle='rgba(255,255,255,.35)'; ctx.fillRect(0,deskY,W,u*0.003);
   noise(ctx,W,H,.06);
   const mw=Math.min(W*0.58,H*0.5)*Math.min(1.15,state.artSize), mh=mw*1.02, eh=mw*0.16;
   const cx=W/2-mw*0.08, by=deskY+(H-deskY)*0.42, mx=cx-mw/2, my=by-mh;
-  // shadow on the desk
-  ctx.save(); const sg=ctx.createRadialGradient(cx+mw*0.15,by,0,cx+mw*0.15,by,mw*0.75); sg.addColorStop(0,'rgba(0,0,0,.35)'); sg.addColorStop(1,'rgba(0,0,0,0)');
-  ctx.fillStyle=sg; ctx.beginPath(); ctx.ellipse(cx+mw*0.15,by,mw*0.8,eh*1.1,0,0,Math.PI*2); ctx.fill(); ctx.restore();
-  // handle
-  ctx.save(); ctx.strokeStyle=rgb(mix(col,[0,0,0],.08)); ctx.lineWidth=mw*0.09; ctx.lineCap='round';
-  ctx.beginPath(); ctx.moveTo(mx+mw*0.96,my+mh*0.22); ctx.bezierCurveTo(mx+mw*1.32,my+mh*0.2,mx+mw*1.34,my+mh*0.74,mx+mw*0.95,my+mh*0.74); ctx.stroke();
-  ctx.strokeStyle='rgba(0,0,0,.15)'; ctx.lineWidth=mw*0.03; ctx.beginPath(); ctx.moveTo(mx+mw*0.98,my+mh*0.28); ctx.bezierCurveTo(mx+mw*1.24,my+mh*0.28,mx+mw*1.25,my+mh*0.68,mx+mw*0.98,my+mh*0.68); ctx.stroke(); ctx.restore();
-  // body
-  ctx.save(); ctx.beginPath(); ctx.moveTo(mx,my); ctx.lineTo(mx,by); ctx.ellipse(cx,by,mw/2,eh/2,0,Math.PI,0,true); ctx.lineTo(mx+mw,my); ctx.ellipse(cx,my,mw/2,eh/2,0,0,Math.PI,false); ctx.closePath();
-  ctx.fillStyle=rgb(col); ctx.fill(); ctx.clip();
-  // wrapped print: strips following the curve of the mug
-  const R=mw/2, ph0=mh*0.66; let ph=ph0, arc=ph*ART.w/ART.h/R;
-  if(arc>2.7){ arc=2.7; ph=arc*R*ART.h/ART.w; }
+  // soft shadow away from the light, then a tight contact shadow
+  ctx.save(); let sg=ctx.createRadialGradient(cx+mw*0.25,by,0,cx+mw*0.25,by,mw*0.85); sg.addColorStop(0,'rgba(0,0,0,.3)'); sg.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=sg; ctx.beginPath(); ctx.ellipse(cx+mw*0.25,by+eh*0.05,mw*0.9,eh*1.15,0,0,Math.PI*2); ctx.fill();
+  ctx.filter=`blur(${Math.max(0.5,mw*0.012*S)}px)`; ctx.fillStyle='rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(cx,by+eh*0.04,mw*0.5,eh*0.5,0,0,Math.PI*2); ctx.fill(); ctx.restore();
+  // handle as a glazed tube
+  const hp=()=>{ ctx.beginPath(); ctx.moveTo(mx+mw*0.95,my+mh*0.2); ctx.bezierCurveTo(mx+mw*1.34,my+mh*0.17,mx+mw*1.36,my+mh*0.76,mx+mw*0.94,my+mh*0.76); };
+  ctx.save(); ctx.lineCap='round';
+  ctx.strokeStyle=rgb(mix(col,[0,0,0],.32)); ctx.lineWidth=mw*0.095; hp(); ctx.stroke();
+  ctx.strokeStyle=rgb(mix(col,[0,0,0],.08)); ctx.lineWidth=mw*0.07; ctx.translate(-mw*0.008,-mw*0.006); hp(); ctx.stroke();
+  ctx.strokeStyle='rgba(255,255,255,.65)'; ctx.lineWidth=mw*0.012; ctx.translate(-mw*0.012,-mw*0.01); hp(); ctx.stroke();
+  ctx.restore();
+  // body, with the print wrapped round, drawn on its own layer then lit as glazed ceramic
+  const [cv,g]=offLayer(W,H);
+  g.beginPath(); g.moveTo(mx,my); g.lineTo(mx,by); g.ellipse(cx,by,mw/2,eh/2,0,Math.PI,0,true); g.lineTo(mx+mw,my); g.ellipse(cx,my,mw/2,eh/2,0,0,Math.PI,false); g.closePath();
+  g.fillStyle=rgb(col); g.fill(); g.save(); g.clip();
+  const Rr=mw/2; let ph=mh*0.66, arc=ph*ART.w/ART.h/Rr;
+  if(arc>2.7){ arc=2.7; ph=arc*Rr*ART.h/ART.w; }
   const py=my+(mh-ph)/2+eh*0.15, N=Math.max(60,Math.min(240,Math.round(mw*S/2)));
   for(let i=0;i<N;i++){
-    const a0=-arc/2+arc*i/N, a1=-arc/2+arc*(i+1)/N, x0=cx+R*Math.sin(a0), x1=cx+R*Math.sin(a1);
+    const a0=-arc/2+arc*i/N, a1=-arc/2+arc*(i+1)/N, x0=cx+Rr*Math.sin(a0), x1=cx+Rr*Math.sin(a1);
     const dy=(eh/2)*Math.cos((a0+a1)/2);
-    ctx.drawImage(ART.img, ART.w*i/N,0,ART.w/N,ART.h, x0,py+dy-eh*0.35,Math.max(0.5,x1-x0)+1.6/S,ph);
+    g.drawImage(ART.img, ART.w*i/N,0,ART.w/N,ART.h, x0,py+dy-eh*0.35,Math.max(0.5,x1-x0)+1.6/S,ph);
   }
-  // cylinder shading
-  let g=ctx.createLinearGradient(mx,0,mx+mw,0);
-  g.addColorStop(0,'rgba(0,0,0,.38)'); g.addColorStop(.16,'rgba(0,0,0,.08)'); g.addColorStop(.32,'rgba(255,255,255,.22)'); g.addColorStop(.42,'rgba(255,255,255,0)');
-  g.addColorStop(.8,'rgba(0,0,0,.12)'); g.addColorStop(1,'rgba(0,0,0,.42)');
-  ctx.fillStyle=g; ctx.fillRect(mx,my-eh,mw,mh+eh*2);
-  ctx.restore();
+  g.restore();
+  { const W2=cv.width,H2=cv.height,id=g.getImageData(0,0,W2,H2),d=id.data,cxp=cx*S,Rp=Rr*S,L=LIGHT_TL;
+    const Hv=(()=>{ const v=[L[0],L[1],L[2]+1], n=Math.hypot(...v); return v.map(c=>c/n); })();
+    const x0=Math.max(0,Math.floor(mx*S)), x1=Math.min(W2,Math.ceil((mx+mw)*S)), y0=Math.max(0,Math.floor((my-eh)*S)), y1=Math.min(H2,Math.ceil((by+eh)*S));
+    const row=new Float32Array(x1-x0), spec=new Float32Array(x1-x0);
+    for(let x=x0;x<x1;x++){ const sn=Math.max(-0.999,Math.min(0.999,(x+0.5-cxp)/Rp)), th=Math.asin(sn), nx=sn, nz=Math.cos(th), ny=-0.06;
+      const dif=Math.max(0,nx*L[0]+ny*L[1]+nz*L[2]);
+      const env=0.55*Math.exp(-Math.pow((th+0.62)/0.07,2))+0.22*Math.exp(-Math.pow((th-0.95)/0.12,2))+0.08*Math.exp(-Math.pow((th+0.2)/0.35,2));
+      row[x-x0]=0.42+0.68*dif-0.25*Math.pow(1-nz,3); spec[x-x0]=(Math.pow(Math.max(0,nx*Hv[0]+ny*Hv[1]+nz*Hv[2]),90)*0.6+env)*255; }
+    for(let y=y0;y<y1;y++) for(let x=x0;x<x1;x++){ const i=(y*W2+x)*4; if(!d[i+3]) continue; const k=row[x-x0], sp=spec[x-x0];
+      d[i]=d[i]*k+sp; d[i+1]=d[i+1]*k+sp; d[i+2]=d[i+2]*k+sp; }
+    g.putImageData(id,0,0); }
+  pasteLayer(ctx,cv,0,0,0,'transparent');
   // rim + inside
-  ctx.save(); ctx.fillStyle=rgb(mix(col,[0,0,0],.05)); ctx.beginPath(); ctx.ellipse(cx,my,mw/2,eh/2,0,0,Math.PI*2); ctx.fill();
-  const ig=ctx.createLinearGradient(0,my-eh/2,0,my+eh/2); ig.addColorStop(0,rgb(mix(col,[0,0,0],.45))); ig.addColorStop(1,rgb(mix(col,[0,0,0],.15)));
-  ctx.fillStyle=ig; ctx.beginPath(); ctx.ellipse(cx,my+eh*0.02,mw/2*0.93,eh/2*0.86,0,0,Math.PI*2); ctx.fill();
-  ctx.fillStyle='rgba(58,34,20,.92)'; ctx.beginPath(); ctx.ellipse(cx,my+eh*0.1,mw/2*0.84,eh/2*0.62,0,0,Math.PI*2); ctx.fill();   // coffee
-  ctx.fillStyle='rgba(255,255,255,.12)'; ctx.beginPath(); ctx.ellipse(cx-mw*0.12,my+eh*0.05,mw*0.12,eh*0.08,0,0,Math.PI*2); ctx.fill();
+  ctx.save(); ctx.fillStyle=rgb(mix(col,[255,255,255],.25)); ctx.beginPath(); ctx.ellipse(cx,my,mw/2,eh/2,0,0,Math.PI*2); ctx.fill();
+  const ig=ctx.createLinearGradient(0,my-eh/2,0,my+eh/2); ig.addColorStop(0,rgb(mix(col,[0,0,0],.5))); ig.addColorStop(1,rgb(mix(col,[0,0,0],.12)));
+  ctx.fillStyle=ig; ctx.beginPath(); ctx.ellipse(cx,my+eh*0.02,mw/2*0.94,eh/2*0.86,0,0,Math.PI*2); ctx.fill();
+  const cg=ctx.createRadialGradient(cx-mw*0.1,my+eh*0.05,0,cx,my+eh*0.1,mw*0.42); cg.addColorStop(0,'rgba(92,56,32,.96)'); cg.addColorStop(1,'rgba(40,22,12,.96)');
+  ctx.fillStyle=cg; ctx.beginPath(); ctx.ellipse(cx,my+eh*0.1,mw/2*0.85,eh/2*0.62,0,0,Math.PI*2); ctx.fill();   // coffee
+  ctx.fillStyle='rgba(255,255,255,.18)'; ctx.beginPath(); ctx.ellipse(cx-mw*0.14,my+eh*0.06,mw*0.1,eh*0.06,-0.1,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,.7)'; ctx.lineWidth=mw*0.006; ctx.beginPath(); ctx.ellipse(cx,my,mw/2*0.985,eh/2*0.95,0,Math.PI*0.15,Math.PI*0.85); ctx.stroke();
   ctx.restore();
   signature(ctx,W,H,sigOn(mix([200,180,156],[0,0,0],.1)));
 }
 function toteScene(ctx,W,H){
   const u=Math.min(W,H), wall=wallColor(), col=productColor('tote'), dark=lum(col)<0.4;
   ctx.fillStyle=rgb(wall); ctx.fillRect(0,0,W,H); wallLight(ctx,W,H,.35); noise(ctx,W,H,.06);
-  const bw=Math.min(W*0.74,H*0.62), bh=bw*1.08, cx=W/2, top=H*0.5-bh*0.36, pegY=top-bw*0.42;
+  const bw=Math.min(W*0.74,H*0.62), bh=bw*1.08, cx=W/2, top=H*0.5-bh*0.36, pegY=top-bw*0.42, x=cx-bw/2;
   // peg
-  ctx.save(); shadow(ctx,u*0.02,u*0.006,u*0.01,'rgba(0,0,0,.35)'); ctx.fillStyle='#8c6a48'; ctx.beginPath(); ctx.arc(cx,pegY,u*0.018,0,Math.PI*2); ctx.fill(); noShadow(ctx); ctx.restore();
-  // straps
-  ctx.save(); ctx.strokeStyle=rgb(mix(col,[0,0,0],.12)); ctx.lineWidth=bw*0.055; ctx.lineCap='butt';
-  shadow(ctx,u*0.02,u*0.006,u*0.012,'rgba(0,0,0,.3)');
-  for(const s of [-1,1]){ ctx.beginPath(); ctx.moveTo(cx+s*bw*0.3,top+bw*0.02); ctx.quadraticCurveTo(cx+s*bw*0.2,pegY+bw*0.08,cx+s*u*0.012,pegY); ctx.stroke(); }
-  noShadow(ctx); ctx.restore();
-  // bag
-  const x=cx-bw/2;
-  ctx.save(); shadow(ctx,u*0.045,u*0.01,u*0.02,'rgba(0,0,0,.32)');
-  ctx.beginPath(); ctx.moveTo(x,top); ctx.lineTo(x+bw,top); ctx.lineTo(x+bw*1.01,top+bh); ctx.quadraticCurveTo(cx,top+bh*1.015,x-bw*0.01,top+bh); ctx.closePath();
-  ctx.fillStyle=rgb(col); ctx.fill(); noShadow(ctx); ctx.clip();
-  // canvas weave
-  ctx.globalAlpha=dark?.06:.08; ctx.strokeStyle=dark?'#fff':'#5a4a30'; ctx.lineWidth=Math.max(0.6,u*0.0012);
-  const step=u*0.006; ctx.beginPath();
-  for(let yy=top; yy<top+bh*1.02; yy+=step){ ctx.moveTo(x-bw*0.02,yy); ctx.lineTo(x+bw*1.02,yy); }
-  for(let xx=x-bw*0.02; xx<x+bw*1.02; xx+=step){ ctx.moveTo(xx,top); ctx.lineTo(xx,top+bh*1.02); }
-  ctx.stroke(); ctx.globalAlpha=1;
-  // top hem
-  ctx.fillStyle='rgba(0,0,0,.08)'; ctx.fillRect(x,top+bw*0.07,bw,bw*0.006);
+  ctx.save(); shadow(ctx,u*0.02,u*0.006,u*0.01,'rgba(0,0,0,.35)'); const pg=ctx.createRadialGradient(cx-u*0.006,pegY-u*0.006,0,cx,pegY,u*0.02); pg.addColorStop(0,'#b08a62'); pg.addColorStop(1,'#6e5034');
+  ctx.fillStyle=pg; ctx.beginPath(); ctx.arc(cx,pegY,u*0.018,0,Math.PI*2); ctx.fill(); noShadow(ctx); ctx.restore();
+  const [cv,g]=offLayer(W,H);
+  // straps: flat webbing that twists a little toward the peg
+  for(const s of [-1,1]){
+    const a=[cx+s*bw*0.27,top+bw*0.1], c=[cx+s*bw*0.2,pegY+bw*0.1], b=[cx+s*u*0.012,pegY-u*0.012], sw=bw*0.06;
+    g.save(); g.strokeStyle=rgb(mix(col,[0,0,0],.2)); g.lineWidth=sw; g.lineCap='butt'; g.beginPath(); g.moveTo(...a); g.quadraticCurveTo(...c,...b); g.stroke(); g.strokeStyle=rgb(mix(col,[0,0,0],.06)); g.lineWidth=sw*0.86; g.beginPath(); g.moveTo(...a); g.quadraticCurveTo(...c,...b); g.stroke();
+    g.strokeStyle=rgb(mix(col,[0,0,0],.25)); g.lineWidth=bw*0.0025; g.setLineDash([bw*0.008,bw*0.006]);
+    for(const o of [-0.36,0.36]){ g.beginPath(); g.moveTo(a[0]+o*sw,a[1]); g.quadraticCurveTo(c[0]+o*sw,c[1],b[0]+o*sw*0.6,b[1]); g.stroke(); }
+    g.restore();
+  }
+  g.beginPath(); g.moveTo(x,top); g.lineTo(x+bw,top); g.quadraticCurveTo(x+bw*1.02,top+bh*0.5,x+bw*1.01,top+bh); g.quadraticCurveTo(cx,top+bh*1.02,x-bw*0.01,top+bh); g.quadraticCurveTo(x-bw*0.02,top+bh*0.5,x,top); g.closePath();
+  g.fillStyle=rgb(col); g.fill(); g.save(); g.clip();
   // print
-  const r=fit(ART.w,ART.h,bw*0.7*Math.min(1.2,state.artSize),bh*0.66*Math.min(1.2,state.artSize));
-  ctx.save(); ctx.globalAlpha=.94; art(ctx,cx-r.w/2,top+bh*0.54-r.h/2,r.w,r.h); ctx.restore();
-  fabricShade(ctx,x-bw*0.02,top,bw*1.04,bh*1.03,dark);
-  noise(ctx,W,H,.1);
-  ctx.restore();
+  const k=Math.min(1.2,state.artSize), r=fit(ART.w,ART.h,bw*0.68*k,bh*0.64*k);
+  g.save(); g.globalAlpha=.92; if(!dark) g.globalCompositeOperation='multiply'; art(g,cx-r.w/2,top+bh*0.55-r.h/2,r.w,r.h); g.restore();
+  // top hem and box-stitched strap tabs
+  const sc=rgb(mix(col,[0,0,0],.28));
+  for(const off of [0.06,0.07]) stitch(g,[[x,top+bw*off],[x+bw,top+bw*off]],bw*0.0025,sc,bw*0.008);
+  g.fillStyle='rgba(0,0,0,.07)'; g.fillRect(x,top,bw,bw*0.075);
+  for(const s of [-1,1]){ const tx=cx+s*bw*0.27, sw=bw*0.06, ty=top+bw*0.005; g.fillStyle=rgb(mix(col,[0,0,0],.04)); g.fillRect(tx-sw/2,ty,sw,bw*0.1);
+    g.strokeStyle=sc; g.lineWidth=bw*0.0025; g.setLineDash([bw*0.006,bw*0.005]); g.strokeRect(tx-sw*0.4,ty+bw*0.02,sw*0.8,bw*0.065);
+    g.beginPath(); g.moveTo(tx-sw*0.4,ty+bw*0.02); g.lineTo(tx+sw*0.4,ty+bw*0.085); g.moveTo(tx+sw*0.4,ty+bw*0.02); g.lineTo(tx-sw*0.4,ty+bw*0.085); g.stroke(); g.setLineDash([]); }
+  g.restore();
+  // drape: folds run down from where the straps pull, the middle bellies out, the corners crease
+  const F=[[-0.27,0.1,-0.33,0.75,0.035,0.7],[-0.27,0.1,-0.12,0.6,0.03,-0.55],[0.27,0.1,0.33,0.72,0.035,0.65],[0.27,0.1,0.12,0.62,0.03,-0.5],
+    [0,0.08,0.02,0.5,0.05,-0.35],[-0.45,0.85,-0.3,1.05,0.03,0.6],[0.45,0.85,0.3,1.05,0.03,0.55],[-0.2,0.95,0.2,0.98,0.06,0.35],
+    [-0.47,0.3,-0.45,0.9,0.04,-0.6],[0.47,0.3,0.45,0.9,0.04,-0.6],[0,0.35,0,0.8,0.28,0.35]];
+  const R=rng(23); for(let i=0;i<5;i++){ const xx=-0.4+R()*0.8, yy=0.2+R()*0.8, an=Math.PI/2+(R()-0.5)*0.8, l=0.05+R()*0.12; F.push([xx,yy,xx+Math.cos(an)*l,yy+Math.sin(an)*l,0.008+R()*0.01,(R()<0.5?-1:1)*(0.3+R()*0.4)]); }
+  const field=foldField(W,H,F.map(q=>[cx+q[0]*bw,top+q[1]*bw,cx+q[2]*bw,top+q[3]*bw,q[4]*bw,q[5]]),Math.max(2,Math.round(3*S)));
+  relightCloth(cv,field,{light:LIGHT_TL,strength:0.38,ao:0.05,unit:bw*0.04,warp:bw*0.006,edge:bw*0.012,edgeDark:0.85,sheen:0,tex:'canvas',texSize:u*0.0042,texAmt:dark?0.09:0.08,grain:0.05});
+  pasteLayer(ctx,cv,u*0.04,u*0.012,u*0.02,'rgba(0,0,0,.3)');
   signature(ctx,W,H,sigOn(wall));
 }
 /* ---------- Photo templates (made in photo-templates.html, saved on this phone) ---------- */
