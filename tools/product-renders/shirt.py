@@ -15,18 +15,18 @@ Wd=0.56   # shirt width across the sleeves, metres
 def qb(p0,p1,p2,n=24): return [((1-t)**2*p0[0]+2*(1-t)*t*p1[0]+t*t*p2[0],(1-t)**2*p0[1]+2*(1-t)*t*p1[1]+t*t*p2[1]) for t in [i/n for i in range(1,n+1)]]
 def cb(p0,p1,p2,p3,n=32): return [(((1-t)**3)*p0[0]+3*((1-t)**2)*t*p1[0]+3*(1-t)*t*t*p2[0]+t**3*p3[0],((1-t)**3)*p0[1]+3*((1-t)**2)*t*p1[1]+3*(1-t)*t*t*p2[1]+t**3*p3[1]) for t in [i/n for i in range(1,n+1)]]
 def outline(neck_drop):
-    # a size M tee laid flat, metres, y down from the neck point
-    P=[(-0.095,0.0)]
-    P+=qb(P[-1],(-0.16,0.012),(-0.235,0.04))                 # shoulder
-    P+=qb(P[-1],(-0.33,0.09),(-0.415,0.19))                  # sleeve top
-    P+=qb(P[-1],(-0.36,0.255),(-0.29,0.315),14)                # sleeve hem
-    P+=qb(P[-1],(-0.27,0.27),(-0.258,0.245),8)               # underarm
-    P+=cb(P[-1],(-0.27,0.42),(-0.25,0.6),(-0.262,0.715))      # side
-    P+=qb(P[-1],(0,0.735),(0.262,0.715),40)                   # hem
-    P+=cb(P[-1],(0.25,0.6),(0.27,0.42),(0.258,0.245))
-    P+=qb(P[-1],(0.27,0.27),(0.29,0.315),8); P+=qb(P[-1],(0.36,0.255),(0.415,0.19),14)
-    P+=qb(P[-1],(0.33,0.09),(0.235,0.04)); P+=qb(P[-1],(0.16,0.012),(0.095,0.0))
-    P+=cb(P[-1],(0.065,neck_drop),(-0.065,neck_drop),(-0.095,0.0))[:-1]
+    # a slimmer size M tee laid flat, metres, y down from the neck point (chest 48 cm, length 72 cm)
+    P=[(-0.09,0.0)]
+    P+=qb(P[-1],(-0.15,0.014),(-0.215,0.045))                 # shoulder
+    P+=qb(P[-1],(-0.285,0.095),(-0.34,0.175))                 # sleeve top
+    P+=qb(P[-1],(-0.3,0.225),(-0.255,0.27),14)                # sleeve hem
+    P+=qb(P[-1],(-0.245,0.245),(-0.238,0.225),8)              # underarm
+    P+=cb(P[-1],(-0.246,0.42),(-0.232,0.6),(-0.24,0.72))      # side
+    P+=qb(P[-1],(0,0.738),(0.24,0.72),40)                     # hem
+    P+=cb(P[-1],(0.232,0.6),(0.246,0.42),(0.238,0.225))
+    P+=qb(P[-1],(0.245,0.245),(0.255,0.27),8); P+=qb(P[-1],(0.3,0.225),(0.34,0.175),14)
+    P+=qb(P[-1],(0.285,0.095),(0.215,0.045)); P+=qb(P[-1],(0.15,0.014),(0.09,0.0))
+    P+=cb(P[-1],(0.062,neck_drop),(-0.062,neck_drop),(-0.09,0.0))[:-1]
     return [(x,-(y-0.36)) for x,y in P]
 def inside(pt,poly):
     x,y=pt; c=False; j=len(poly)-1
@@ -93,7 +93,7 @@ def panel(name,neck,z0,step=0.0022,fold=True,clip=None):
     s=ob.modifiers.new('sol','SOLIDIFY'); s.thickness=0.0022; s.offset=-1; s.use_rim=True
     sm=ob.modifiers.new('smooth','SMOOTH'); sm.factor=0.5; sm.iterations=2
     return ob
-front=panel('front',0.095,0.0,step=0.0065,fold=False); back=panel('back',0.025,-0.0028,step=0.006,fold=False,clip=lambda c: abs(c[0])<0.13 and c[1]>0.17)
+front=panel('front',0.095,0.0,step=0.0065,fold=False); back=panel('back',0.025,-0.0028,step=0.006,fold=False,clip=lambda c: abs(c[0])<0.12 and c[1]>0.17)
 # cloth simulation: the front panel starts slightly lifted in soft hills and a little larger than it wants to be,
 # then settles on the back panel and the table, which gives natural wrinkles
 random.seed(9); hills=[(random.uniform(-0.3,0.3),random.uniform(-0.32,0.3),random.uniform(0.08,0.16),random.uniform(0.003,0.01)) for _ in range(8)]
@@ -146,7 +146,7 @@ k.rotation_euler=(mathutils.Vector((0,0,0))-k.location).to_track_quat('-Z','Y').
 bpy.ops.object.light_add(type='AREA',location=(0.8,-0.6,0.9)); f=bpy.context.object; f.data.size=1.4; f.data.energy=12
 f.rotation_euler=(mathutils.Vector((0,0,0))-f.location).to_track_quat('-Z','Y').to_euler()
 wd=bpy.data.worlds.new('w'); sc.world=wd; wd.use_nodes=True; wd.node_tree.nodes['Background'].inputs[0].default_value=(0.9,0.88,0.85,1); wd.node_tree.nodes['Background'].inputs[1].default_value=0.12
-bpy.ops.object.camera_add(location=(0,-0.02,1.75)); cam=bpy.context.object; sc.camera=cam; cam.data.lens=50
+bpy.ops.object.camera_add(location=(0,-0.01,1.55)); cam=bpy.context.object; sc.camera=cam; cam.data.lens=50
 def setcol(m,c): m.node_tree.nodes['ALB'].outputs[0].default_value=(*c,1)
 def emit_uv():
     blk=bpy.data.materials.new('blk'); blk.use_nodes=True; bn=blk.node_tree.nodes; bn.remove(bn['Principled BSDF']); e=bn.new('ShaderNodeEmission'); e.inputs[0].default_value=(0,0,0,1); blk.node_tree.links.new(e.outputs[0],bn['Material Output'].inputs[0])
