@@ -1,5 +1,6 @@
 import bpy, bmesh, math, sys, mathutils, random
 import os
+COLS_ENV=tuple((k,tuple(float(x) for x in v.split(','))) for k,v in (p.split(':') for p in os.environ['COLS'].split(';'))) if os.environ.get('COLS') else (('white',(0.82,0.82,0.8)),('black',(0.008,0.008,0.009)))
 BBOX=os.environ.get('BBOX'); ONLYWRAP=os.environ.get('ONLYWRAP')
 def border(on):
     sc=bpy.context.scene; sc.render.use_border=bool(on and BBOX); sc.render.use_crop_to_border=False
@@ -163,7 +164,7 @@ def emit_uv():
 def go(path):
     sc.render.filepath=path; bpy.ops.render.render(write_still=True)
 sc.render.image_settings.file_format='PNG'
-for cname,c in ((('white',(0.82,0.82,0.8)),('black',(0.008,0.008,0.009))) if not ONLYWRAP else ()):
+for cname,c in (COLS_ENV if not ONLYWRAP else ()):
     setcol(inner,tuple(v*0.8 for v in c))
     for pname,pc in (('pw',(0.82,0.82,0.8)),('pb',(0,0,0))):
         # print colour only inside the print rectangle: mix by UV box

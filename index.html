@@ -74,7 +74,7 @@ textarea{width:100%;min-height:170px;background:var(--chip);border:0;border-radi
   padding:calc(12px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom))}
 .overlay.open{display:flex}
 .overlay .imgs{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:12px;align-items:center;padding:8px 0}
-.overlay img{max-width:100%;max-height:70vh;border-radius:6px;-webkit-touch-callout:default}
+.overlay img,.overlay video{max-width:100%;max-height:70vh;border-radius:6px;-webkit-touch-callout:default}
 .overlay .actions{display:flex;gap:10px}
 .overlay .piece{width:100%;max-width:520px;background:#15151a;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px}
 .overlay .piece h3{margin:0;font-size:15px}
@@ -176,12 +176,12 @@ section[data-tab].on{display:block}
     <h2>Look</h2>
     <div class="panel">
       <div class="row"><label>Art size</label><input type="range" id="artSize" min="0.7" max="1.25" step="0.01"></div>
-      <div class="row" data-for="frame,poster,gallery,desk,laptop,mug,tote"><label>Wall / desk</label><div class="chips" id="wallChips"></div></div>
+      <div class="row" data-for="poster,desk,laptop"><label>Wall / desk</label><div class="chips" id="wallChips"></div></div>
       <div class="row" data-for="custom"><label>Room photo</label><div class="chips"><button class="chip" id="pickBg">Pick photo</button><button class="chip" id="resetQuad">Reset corners</button></div></div>
       <div class="row" data-for="custom"><label>Photo light on art</label><input type="range" id="blend" min="0" max="0.8" step="0.01"></div>
-      <div class="row" data-for="frame,dark,custom"><label>Frame</label><div class="chips" id="frameChips"></div></div>
+      <div class="row" data-for="frame,gallery,dark,custom"><label>Frame</label><div class="chips" id="frameChips"></div></div>
       <div class="row" data-for="clean"><label>Border colour</label><div class="chips" id="borderChips"></div></div>
-      <div class="row" data-for="shirt,mug,tote"><label>Product colour</label><div class="chips" id="garmentChips"></div></div>
+      <div class="row" data-for="shirt,mug,tote,case"><label>Product colour</label><div class="chips" id="garmentChips"></div></div>
       <div class="row" data-for="ff"><label>Photo scene</label><div class="chips"><button class="chip" id="ffEdit">Edit corners &amp; hands</button><button class="chip" id="ffDelete">Delete</button></div></div>
       <div class="row" data-for="phone,galaxy,tablet,laptop,monitor,ff"><label>Fill the screen (crops art)</label><label class="switch"><input type="checkbox" id="fill"><span></span></label></div>
       <div class="row" data-for="phone,galaxy,ff"><label>Phone screen</label><div class="chips" id="screenUIChips"></div></div>
@@ -211,6 +211,16 @@ section[data-tab].on{display:block}
         <div><canvas id="c2"></canvas><small>2 · Detail</small></div>
         <div><canvas id="c3"></canvas><small>3 · Scene</small></div>
       </div>
+    </div>
+  </section>
+  <section data-tab="brand">
+    <h2>Reel (short video)</h2>
+    <div class="panel" style="padding:12px 14px">
+      <div class="hint" style="margin-top:0">A 9:16 video for Reels and Stories, made from your current scene. It plays once while it records, so keep the app open.</div>
+      <div class="row"><label>Motion</label><div class="chips" id="reelMotionChips"></div></div>
+      <div class="row"><label>Length</label><div class="chips" id="reelLenChips"></div></div>
+      <canvas id="reelPrev" width="10" height="10" style="display:block;width:38%;margin:8px auto 0;border-radius:8px;background:#000"></canvas>
+      <button class="btn primary" id="reelBtn" style="width:100%;margin-top:10px">🎬 Make Reel</button>
     </div>
   </section>
   <section data-tab="caption">
@@ -264,7 +274,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts (screenshots or the images themselves, newest first). Tap a tile to move or remove it. Kept only on this phone.</p>
   </section>
-  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 42</span></p></section>
+  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 43</span></p></section>
 </div>
 </main>
 
@@ -300,10 +310,10 @@ const FORMATS = {
 };
 const SCENES = [
   ['custom','My photo'],['frame','Framed on wall'],['dark','Dark room glow'],['phone','Phone screen'],['galaxy','Galaxy Ultra'],
-  ['gallery','Gallery'],['poster','Taped poster'],['desk','Desk print'],['tablet','Tablet'],['laptop','Laptop'],['monitor','Desktop monitor'],['shirt','T-shirt'],['mug','Mug'],['tote','Tote bag'],['clean','Clean border']
+  ['gallery','Gallery'],['poster','Taped poster'],['desk','Desk print'],['tablet','Tablet'],['laptop','Laptop'],['monitor','Desktop monitor'],['shirt','T-shirt'],['mug','Mug'],['tote','Tote bag'],['case','Phone case'],['clean','Clean border']
 ];
 const DEFAULTS = {scene:'frame',format:'ig45',wall:'auto',frame:'black',border:'auto',garment:'auto',quality:'hi',tilt:true,
-  title:'',blend:0.3,subject:'auto',batchMode:'carousel',capPlat:'ig',capStyle:'glitch',capApp:'Glitchlab',capMood:'',capCta:'save',capTagPlace:'caption',capAbout:'on',artSize:1,fillScreen:true,screenUI:'none',uiIcons:'glass',uiInk:'auto',sig:true,sigText:'Nowhingness',sigStyle:'caps',sigPos:'br',zoom:2.5,focus:{x:.5,y:.5},pan:{x:.5,y:.5}};
+  title:'',blend:0.3,subject:'auto',batchMode:'carousel',capPlat:'ig',capStyle:'glitch',capApp:'Glitchlab',capMood:'',capCta:'save',capTagPlace:'caption',capAbout:'on',artSize:1,fillScreen:true,reelMotion:'story',reelLen:'9',screenUI:'none',uiIcons:'glass',uiInk:'auto',sig:true,sigText:'Nowhingness',sigStyle:'caps',sigPos:'br',zoom:2.5,focus:{x:.5,y:.5},pan:{x:.5,y:.5}};
 let state = Object.assign({}, DEFAULTS);
 try{ const s = JSON.parse(localStorage.getItem('nw-mockup-settings')||'null'); if(s) Object.assign(state, s, {focus:{x:.5,y:.5},pan:{x:.5,y:.5}}); }catch(e){}
 function persist(){ try{ const {focus, pan, ...rest} = state; localStorage.setItem('nw-mockup-settings', JSON.stringify(rest)); }catch(e){} }
@@ -602,6 +612,10 @@ function productColor(kind){
     case 'white': return [241,240,236];
     case 'black': return [24,24,27];
     case 'colour': return mix(p.vivid,[18,18,20],.4);
+    case 'grey': return [150,150,150];
+    case 'navy': return [32,40,66];
+    case 'sand': return [190,174,150];
+    case 'sage': return [150,162,140];
     default:
       if(kind==='tote') return [218,204,176];            // natural canvas
       if(kind==='mug') return [244,243,240];
@@ -840,6 +854,12 @@ const SRGB2LIN=new Float32Array(256).map((_,i)=>{ const c=i/255; return c<=0.040
 const LIN2SRGB=new Uint8ClampedArray(4097).map((_,i)=>{ const c=i/4096; return Math.round(255*(c<=0.0031308?c*12.92:1.055*Math.pow(c,1/2.4)-0.055)); });
 // where the art sits on each product, in metres on the real object; returns art coordinates 0..1 for a map value
 function prodPlace(kind,k,aw,ah){
+  if(/^(living|gallery)_/.test(kind)){ // framed print: art inside the mat window, contained, centred
+    const por=kind.endsWith('_p'), WW=por?0.36:0.45, WH=por?0.45:0.36, PW=WW+0.01, PH=WH+0.01, kk=Math.min(1,k);
+    let w=WW*kk, h=w*ah/aw; if(h>WH*kk){ h=WH*kk; w=h*aw/ah; }
+    return (u,v)=>[(u*PW-PW/2)/w+0.5, 0.5-(v*PH-PH/2)/h]; }
+  if(kind==='case'){ const CA=0.078/0.162; // fills the whole back, like a printed case
+    return aw/ah>CA ? (u,v)=>[0.5+(u-0.5)*CA*ah/aw, 1-v] : (u,v)=>[u, 0.5-(v-0.5)*(aw/ah)/CA]; }
   if(kind==='mug'){ const R=0.041, thc=-1.431, zc=0.05; let h=0.074*Math.min(1,k), w=h*aw/ah; const wMax=0.2*Math.min(1,k); if(w>wMax){ w=wMax; h=w*ah/aw; }
     return (u,v)=>[((u*2*Math.PI-Math.PI-thc)*R)/w+0.5, 0.5-(v*0.1-zc)/h]; }
   if(kind==='shirt'){ let w=0.27*k, h=w*ah/aw; if(h>0.35*k){ h=0.35*k; w=h*aw/ah; } const top=0.63;
@@ -877,18 +897,39 @@ function prodCompose(kind,col){
   PROD.cache[slot]={key,cv}; return cv;
 }
 function prodColour(kind){
-  if(kind==='mug') return state.garment==='colour'?null:'white';
-  if(kind==='tote') return state.garment==='black'?'black':state.garment==='colour'?null:'natural';
-  if(state.garment==='white') return 'white'; if(state.garment==='black') return 'black'; if(state.garment==='colour') return null;
+  if(kind==='case') return state.garment==='white'?'white':'black';
+  if(state.garment==='colour') return null;
+  const cols=(PROD.meta&&PROD.meta[kind]&&PROD.meta[kind].colours)||[];
+  if(cols.includes(state.garment)) return state.garment;   // colours this product was rendered in
+  if(kind==='mug') return 'white';
+  if(kind==='tote') return state.garment==='black'?'black':'natural';
   return lum(ART.pal.avg)>0.55?'black':'white';
+}
+// small museum label beside the framed print, lit like the wall around it
+function galleryLabel(ctx,W,H,cv,kind,ox,oy,s){
+  const M=PROD.meta[kind], [bx,by,bw,bh]=M.box, por=kind.endsWith('_p'), WW=por?0.36:0.45, WH=por?0.45:0.36, ppm=bw/(WW+0.01)*s;
+  const cx=ox+(bx+bw/2)*s, cy=oy+(by+bh/2)*s, fr=(WW/2+0.093)*ppm, fb=(WH/2+0.093)*ppm;
+  const lw=0.12*ppm, lh=0.07*ppm, u=Math.min(W,H); let lx=cx+fr+0.07*ppm; if(lx+lw>W-u*0.02) lx=Math.max(u*0.02,cx-fr-0.07*ppm-lw); const ly=Math.min(H-lh-u*0.02,cy+fb-lh);
+  let k=1; try{ const px=cv.getContext('2d').getImageData(Math.round((lx+lw/2-ox)/s),Math.round((ly+lh/2-oy)/s),1,1).data; k=Math.min(1.05,(px[0]+px[1]+px[2])/3/235); }catch(e){}
+  const c=v=>Math.round(Math.min(255,v*k));
+  ctx.save(); shadow(ctx,lw*0.05,0,lw*0.03,'rgba(0,0,0,.22)'); ctx.fillStyle=`rgb(${c(250)},${c(249)},${c(246)})`; ctx.fillRect(lx,ly,lw,lh); noShadow(ctx);
+  ctx.fillStyle=`rgb(${c(34)},${c(34)},${c(34)})`; ctx.textAlign='left'; const ls=lh*0.15;
+  ctx.font=`700 ${ls}px system-ui,sans-serif`; ctx.fillText((state.sigText||'Artist').toUpperCase(),lx+lw*0.1,ly+lh*0.32,lw*0.8);
+  ctx.font=`italic ${ls}px Georgia,serif`; ctx.fillText(state.title||'Untitled',lx+lw*0.1,ly+lh*0.57,lw*0.8);
+  ctx.font=`${ls*0.9}px system-ui,sans-serif`; ctx.fillStyle=`rgb(${c(102)},${c(102)},${c(102)})`; ctx.fillText('Digital art, '+new Date().getFullYear(),lx+lw*0.1,ly+lh*0.8,lw*0.8);
+  ctx.restore();
 }
 // draws the photo-real product, or the drawn one while the renders load (and for "From art" colours)
 function prodScene(ctx,W,H,kind,drawn){
-  const col=prodColour(kind), cv=col&&prodCompose(kind,col);
+  let col;
+  if(kind==='living'||kind==='gallery'){ col=state.frame==='none'?null:state.frame; kind+=(ART.w>ART.h*1.05?'_l':'_p'); }
+  else col=prodColour(kind);
+  const cv=col&&prodCompose(kind,col);
   if(!cv) return drawn(ctx,W,H);
-  const N=cv.width, s=Math.max(W/N,H/N);
-  ctx.drawImage(cv,(W-N*s)/2,(H-N*s)/2,N*s,N*s);
-  signature(ctx,W,H,sigOn(kind==='mug'?[150,140,130]:[170,166,160]));
+  const N=cv.width, s=Math.max(W/N,H/N), ox=(W-N*s)/2, oy=(H-N*s)/2;
+  ctx.drawImage(cv,ox,oy,N*s,N*s);
+  if(kind.startsWith('gallery')) galleryLabel(ctx,W,H,cv,kind,ox,oy,s);
+  signature(ctx,W,H,sigOn(kind==='mug'?[150,140,130]:kind.startsWith('living')?[120,100,80]:[170,166,160]));
 }
 /* ---------- Photo templates (made in photo-templates.html, saved on this phone) ---------- */
 const FF_TPL={};
@@ -1035,7 +1076,8 @@ const sigOn = c => lum(c)>0.55 ? 'rgba(20,20,24,.72)' : 'rgba(255,255,255,.82)';
 
 /* ---------- scenes ---------- */
 const DRAW = {
-  frame(ctx,W,H){
+  frame(ctx,W,H){ prodScene(ctx,W,H,'living',DRAW.frameDrawn); },
+  frameDrawn(ctx,W,H){
     const wall=wallColor(), floorH=H*0.1, wallH=H-floorH;
     ctx.fillStyle=rgb(wall); ctx.fillRect(0,0,W,H);
     // floor + skirting
@@ -1077,7 +1119,9 @@ const DRAW = {
   shirt(ctx,W,H){ prodScene(ctx,W,H,'shirt',shirtScene); },
   mug(ctx,W,H){ prodScene(ctx,W,H,'mug',mugScene); },
   tote(ctx,W,H){ prodScene(ctx,W,H,'tote',toteScene); },
-  gallery(ctx,W,H){
+  case(ctx,W,H){ prodScene(ctx,W,H,'case',(c,w,h)=>DRAW.clean(c,w,h)); },
+  gallery(ctx,W,H){ prodScene(ctx,W,H,'gallery',DRAW.galleryDrawn); },
+  galleryDrawn(ctx,W,H){
     const wall = state.wall==='auto'?[241,240,236]:wallColor(), floorY=H*0.76, u=Math.min(W,H);
     ctx.fillStyle=rgb(wall); ctx.fillRect(0,0,W,floorY);
     let g=ctx.createLinearGradient(0,floorY,0,H); g.addColorStop(0,'#b9b6b0'); g.addColorStop(1,'#d8d5cf');
@@ -1403,6 +1447,9 @@ function refresh(){
     render($('c2'),'detail',state.format,360);
     render($('c3'),state.scene==='clean'?'frame':state.scene,state.format,360);
     drawFocus();
+    { const M=PROD.meta&&PROD.meta[state.scene]; // only offer colours this product comes in
+      document.querySelectorAll('#garmentChips .chip').forEach(c=>{ const v=c.dataset.val; c.hidden=!!M && v!=='auto' && !(v==='colour'&&state.scene!=='case') && !M.colours.includes(v); }); }
+    if($('reelPrev').closest('section').classList.contains('on')) reelPreview();
     if($('feedNext') && $('feedGrid').closest('section').classList.contains('on')) feedNextUpdate(); else if(ART && $('feedGrid').closest('section').classList.contains('on') && !$('feedNext')) feedRender();
     try{ renderLooksPressed(); }catch(e){}
   });
@@ -1465,7 +1512,7 @@ chips($('borderChips'),[['auto','Auto'],['white','White'],['black','Black'],['co
 chips($('screenUIChips'),[['none','Wallpaper only'],['lock','Lock screen'],['home','Home screen']],'screenUI');
 chips($('uiIconsChips'),[['vivid','Colourful'],['glass','Glass'],['solid','Solid'],['colour','From art'],['mono','Outline']],'uiIcons');
 chips($('uiInkChips'),[['auto','Auto'],['light','White'],['dark','Black']],'uiInk');
-chips($('garmentChips'),[['auto','Auto'],['white','White'],['black','Black'],['colour','From art']],'garment');
+chips($('garmentChips'),[['auto','Auto'],['white','White'],['black','Black'],['grey','Heather grey'],['navy','Navy'],['sand','Sand'],['sage','Sage'],['colour','From art']],'garment');
 chips($('sigStyleChips'),[['caps','CAPS'],['script','Script'],['mono','mono']],'sigStyle');
 chips($('sigPosChips'),[['bl','Left'],['bc','Centre'],['br','Right']],'sigPos');
 $('artSize').value=state.artSize; $('artSize').oninput=e=>{state.artSize=+e.target.value;persist();refresh();};
@@ -1546,7 +1593,7 @@ function showOverlay(files){
   pending.forEach(p=>URL.revokeObjectURL(p.url));
   pending=files.map(f=>({file:f,url:URL.createObjectURL(f)}));
   const box=$('overlayImgs'); box.innerHTML='';
-  for(const p of pending){ const im=new Image(); im.src=p.url; im.alt=p.file.name; box.appendChild(im); }
+  for(const p of pending){ let im; if(p.file.type.startsWith('video/')){ im=document.createElement('video'); im.controls=true; im.loop=true; im.muted=true; im.playsInline=true; im.autoplay=true; } else { im=new Image(); im.alt=p.file.name; } im.src=p.url; box.appendChild(im); }
   const canShare = !!(navigator.canShare && navigator.canShare({files}));
   $('shareBtn').hidden=!canShare;
   $('overlay').classList.add('open');
@@ -1631,6 +1678,62 @@ function showBatch(results){
   $('shareBtn').hidden=!canShare;
   $('overlay').classList.add('open');
 }
+/* ---------- Reel: short 9:16 video made from the scene, full piece and close-up ---------- */
+const REEL={W:1080,H:1920,fps:30};
+function reelShots(){
+  const sc=state.scene==='clean'||state.scene==='detail'?'frame':state.scene, mk=n=>render(document.createElement('canvas'),n,'story',2880);
+  return state.reelMotion==='story'?[mk(sc),mk('clean'),mk('detail')]:[mk(sc)];
+}
+const ease=t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
+function reelFrame(g,shots,t){ // t: 0..1 over the whole reel
+  const W=REEL.W, H=REEL.H;
+  const draw=(c,z,ox,oy,a)=>{ g.globalAlpha=a; const w=W*z, h=H*z; g.drawImage(c,(W-w)*ox,(H-h)*oy,w,h); };
+  g.globalAlpha=1; g.fillStyle='#000'; g.fillRect(0,0,W,H);
+  if(state.reelMotion==='zoom'){ const e=ease(Math.min(1,t/0.9)); draw(shots[0],1+0.3*e,0.5,0.46,1); }
+  else if(state.reelMotion==='pan'){ const e=ease(t); draw(shots[0],1.15,0.15+0.7*e,0.5,1); }
+  else { const n=shots.length, seg=1/n, fade=0.06;
+    for(let i=0;i<n;i++){ const a0=i*seg, a1=a0+seg; if(t<a0-fade||t>a1+fade) continue;
+      const lt=Math.max(0,Math.min(1,(t-a0)/seg)), a=i===0?1:Math.max(0,Math.min(1,(t-a0+fade)/(2*fade)));
+      draw(shots[i],1+0.08*lt,0.5,i===2?0.5:0.46,a); } }
+  g.globalAlpha=1;
+}
+let reelPrevJob=0;
+function reelPreview(){
+  const c=$('reelPrev'); if(!c||!ART) return; const job=++reelPrevJob;
+  setTimeout(()=>{ if(job!==reelPrevJob) return; const keep=PREVIEW; PREVIEW=true;
+    const shots=reelShots().map(s=>{ const k=document.createElement('canvas'); k.width=270; k.height=480; k.getContext('2d').drawImage(s,0,0,270,480); return k; }); PREVIEW=keep;
+    c.width=270; c.height=480; const g=c.getContext('2d'), t0=performance.now(), L=(+state.reelLen||9)*1000;
+    const tick=now=>{ if(job!==reelPrevJob) return; const sc=270/REEL.W; g.setTransform(sc,0,0,sc,0,0); reelFrame(g,shots,((now-t0)%L)/L); g.setTransform(1,0,0,1,0,0); requestAnimationFrame(tick); };
+    // preview shots are small, so scale the drawing down instead of the shots up
+    requestAnimationFrame(tick); },300);
+}
+function reelType(){ if(!window.MediaRecorder) return null;
+  for(const m of ['video/mp4;codecs=avc1.640028','video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm']) if(MediaRecorder.isTypeSupported(m)) return m; return null; }
+let reelStop=false;
+async function makeReel(){
+  if(!ART) return; const type=reelType();
+  const cv=document.createElement('canvas'); cv.width=REEL.W; cv.height=REEL.H;
+  if(!type||!cv.captureStream){ toast('This browser can’t record video. Try Chrome.',3500); return; }
+  $('busyText').textContent='Preparing…'; busy(true); $('busyCancel').hidden=false; reelStop=false; $('busyCancel').onclick=()=>{ reelStop=true; };
+  await new Promise(r=>setTimeout(r,40));
+  let shots; try{ shots=reelShots(); }catch(e){ busy(false); $('busyCancel').hidden=true; toast('Could not draw the scene'); console.warn(e); return; }
+  const g=cv.getContext('2d'); g.imageSmoothingQuality='high'; reelFrame(g,shots,0);
+  const stream=cv.captureStream(REEL.fps), chunks=[];
+  const rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:12e6}); rec.ondataavailable=e=>{ if(e.data&&e.data.size) chunks.push(e.data); };
+  const done=new Promise(r=>rec.onstop=r); rec.start(250);
+  const L=(+state.reelLen||9)*1000, t0=performance.now();
+  await new Promise(res=>{ const tick=()=>{ const el=performance.now()-t0; if(reelStop||el>=L){ reelFrame(g,shots,1); return setTimeout(res,120); }
+      reelFrame(g,shots,el/L); $('busyText').textContent=`Recording ${Math.ceil((L-el)/1000)}s…`; requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
+  rec.stop(); await done; stream.getTracks().forEach(t=>t.stop()); busy(false); $('busyCancel').hidden=true; $('busyText').textContent='Rendering…';
+  if(reelStop){ toast('Stopped'); return; }
+  const ext=type.includes('mp4')?'mp4':'webm', blob=new Blob(chunks,{type:type.split(';')[0]});
+  const stamp=new Date().toISOString().slice(0,16).replace(/[-:T]/g,'');
+  showOverlay([new File([blob],`nowhingness-reel-${stamp}.${ext}`,{type:type.split(';')[0]})]);
+  if(ext==='webm') toast('Saved as WebM: Instagram may need it converted to MP4',4000);
+}
+$('reelBtn').onclick=makeReel;
+chips($('reelMotionChips'),[['story','Scene → full → close-up'],['zoom','Slow zoom in'],['pan','Slow pan']],'reelMotion');
+chips($('reelLenChips'),[['6','6 s'],['9','9 s'],['12','12 s']],'reelLen');
 $('saveCarousel').onclick=()=>exportSet([['clean','1-full'],['detail','2-detail'],[state.scene==='clean'?'frame':state.scene,'3-scene']]);
 
 function busy(on){ $('busy').classList.toggle('show',on); }

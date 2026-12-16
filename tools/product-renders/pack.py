@@ -2,8 +2,9 @@ import OpenEXR, numpy as np, json, sys, os
 from PIL import Image
 SRC=sys.argv[1] if len(sys.argv)>1 else 'final'; OUT=sys.argv[2] if len(sys.argv)>2 else '/mnt/project-files/mockup-maker/products'; os.makedirs(OUT,exist_ok=True)
 P={'mug':{'colours':['white'],'galb':{'white':[0.86,0.86,0.85]},'albW':[0.86,0.86,0.85],'norm':lambda x:((x[...,0]+np.pi)/(2*np.pi),x[...,1]/0.1),'box':None},
-   'shirt':{'colours':['white','black'],'galb':{'white':[0.82,0.82,0.8],'black':[0.008,0.008,0.009]},'albW':[0.82,0.82,0.8],'norm':lambda x:(x[...,0],x[...,1]),'box':(0.27,0.73,0.27,0.84)},
-   'tote':{'colours':['natural','black'],'galb':{'natural':[0.62,0.55,0.42],'black':[0.012,0.012,0.013]},'albW':[0.8,0.8,0.78],'norm':lambda x:(x[...,0],x[...,1]),'box':(0.08,0.92,0.06,0.84)}}
+   'shirt':{'colours':['white','black','grey','navy','sand'],'galb':{'white':[0.82,0.82,0.8],'black':[0.008,0.008,0.009],'grey':[0.3,0.3,0.3],'navy':[0.022,0.03,0.07],'sand':[0.5,0.42,0.3]},'albW':[0.82,0.82,0.8],'norm':lambda x:(x[...,0],x[...,1]),'box':(0.27,0.73,0.27,0.84)},
+   'case':{'colours':['black','white'],'galb':{'black':[0.012,0.012,0.013],'white':[0.8,0.8,0.78]},'albW':[0.8,0.8,0.78],'norm':lambda x:(x[...,0],x[...,1]),'box':None},
+   'tote':{'colours':['natural','black','navy','sage'],'galb':{'natural':[0.62,0.55,0.42],'black':[0.012,0.012,0.013],'navy':[0.03,0.04,0.09],'sage':[0.3,0.36,0.28]},'albW':[0.8,0.8,0.78],'norm':lambda x:(x[...,0],x[...,1]),'box':(0.08,0.92,0.06,0.84)}}
 import glob
 try: meta=json.load(open(f'{OUT}/meta.json'))
 except Exception: meta={}

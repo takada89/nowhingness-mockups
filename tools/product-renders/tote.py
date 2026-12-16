@@ -1,5 +1,6 @@
 import bpy, bmesh, math, sys, mathutils, random
 import os
+COLS_ENV=tuple((k,tuple(float(x) for x in v.split(','))) for k,v in (p.split(':') for p in os.environ['COLS'].split(';'))) if os.environ.get('COLS') else (('natural',(0.62,0.55,0.42)),('black',(0.012,0.012,0.013)))
 BBOX=os.environ.get('BBOX'); ONLYWRAP=os.environ.get('ONLYWRAP')
 def border(on):
     sc=bpy.context.scene; sc.render.use_border=bool(on and BBOX); sc.render.use_crop_to_border=False
@@ -108,7 +109,7 @@ bpy.ops.object.camera_add(location=(0,-1.3,0.0)); cam=bpy.context.object; sc.cam
 def setc(m,key,c): m.node_tree.nodes[key].outputs[0].default_value=(*c,1)
 def go(p): sc.render.filepath=p; bpy.ops.render.render(write_still=True)
 sc.render.image_settings.file_format='PNG'
-for cname,c in ((('natural',(0.62,0.55,0.42)),('black',(0.012,0.012,0.013))) if not ONLYWRAP else ()):
+for cname,c in (COLS_ENV if not ONLYWRAP else ()):
     for m in (fab,plain): setc(m,'ALB',c); setc(m,'PRC',c)
     setc(fab,'PRC',(0.8,0.8,0.78)); border(True); go(f'{OUT}_{cname}_pw.png')
     setc(fab,'PRC',(0,0,0)); go(f'{OUT}_{cname}_pb.png'); border(False)
