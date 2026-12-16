@@ -264,7 +264,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts (screenshots or the images themselves, newest first). Tap a tile to move or remove it. Kept only on this phone.</p>
   </section>
-  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 40</span></p></section>
+  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 41</span></p></section>
 </div>
 </main>
 
@@ -820,6 +820,76 @@ function toteScene(ctx,W,H){
   pasteLayer(ctx,cv,u*0.04,u*0.012,u*0.02,'rgba(0,0,0,.3)');
   signature(ctx,W,H,sigOn(wall));
 }
+/* ---------- photo-real products: 3D renders in products/ with the art mapped onto the print area ----------
+   For each product there is a plain render (the base), crops of renders with a white (_w) and a black (_k) print area,
+   and a map that says where on the product each pixel is. Mixing the two renders by the art's colour, in linear
+   light, gives the art with the real folds, shading and gloss of the render. */
+const PROD={meta:null,busy:false,fail:false,img:{},cache:{}};
+function prodLoad(){
+  if(PROD.meta||PROD.busy||PROD.fail) return; PROD.busy=true;
+  fetch('products/meta.json').then(r=>r.json()).then(m=>{ PROD.meta=m; PROD.busy=false; refresh(); }).catch(()=>{ PROD.busy=false; PROD.fail=true; });
+}
+function prodImg(src){
+  let o=PROD.img[src]; if(o) return o.ok?o.im:null;
+  o=PROD.img[src]={im:new Image(),ok:false};
+  o.im.onload=()=>{ o.ok=true; if(Object.values(PROD.img).every(x=>x.ok||x.err)){ refresh(); try{ sceneThumbs(true); }catch(e){} } };
+  o.im.onerror=()=>{ o.err=true; };
+  o.im.src='products/'+src; return null;
+}
+const SRGB2LIN=new Float32Array(256).map((_,i)=>{ const c=i/255; return c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4); });
+const LIN2SRGB=new Uint8ClampedArray(4097).map((_,i)=>{ const c=i/4096; return Math.round(255*(c<=0.0031308?c*12.92:1.055*Math.pow(c,1/2.4)-0.055)); });
+// where the art sits on each product, in metres on the real object; returns art coordinates 0..1 for a map value
+function prodPlace(kind,k,aw,ah){
+  if(kind==='mug'){ const R=0.041, thc=-1.431, zc=0.05; let h=0.074*Math.min(1,k), w=h*aw/ah; const wMax=0.2*Math.min(1,k); if(w>wMax){ w=wMax; h=w*ah/aw; }
+    return (u,v)=>[((u*2*Math.PI-Math.PI-thc)*R)/w+0.5, 0.5-(v*0.1-zc)/h]; }
+  if(kind==='shirt'){ let w=0.29*k, h=w*ah/aw; if(h>0.37*k){ h=0.37*k; w=h*aw/ah; } const top=0.66;
+    return (u,v)=>[(u*0.84-0.42)/w+0.5, (top-v*0.84)/h]; }
+  const BW=0.38, BH=0.42, zc=-0.185; let w=0.28*k, h=w*ah/aw; if(h>0.29*k){ h=0.29*k; w=h*aw/ah; }
+  return (u,v)=>[(u*BW-BW/2)/w+0.5, 0.5-((v*BH-BH)-zc)/h];
+}
+function prodCompose(kind,col){
+  prodLoad(); const M=PROD.meta&&PROD.meta[kind]; if(!M) return null;
+  const base=prodImg(`${kind}_${col}.jpg`), wht=prodImg(`${kind}_${col}_w.jpg`), blk=prodImg(`${kind}_${col}_k.jpg`), map=prodImg(`${kind}_map.png`);
+  if(!base||!wht||!blk||!map) return null;
+  const k=Math.max(0.6,Math.min(1.25,state.artSize)), key=[ART.name,ART.w,ART.h,k].join('|'), slot=kind+'_'+col;
+  if(PROD.cache[slot]&&PROD.cache[slot].key===key) return PROD.cache[slot].cv;
+  const N=M.size, [bx,by,bw,bh]=M.box, cv=document.createElement('canvas'); cv.width=N; cv.height=N;
+  const g=cv.getContext('2d',{willReadFrequently:true}); g.drawImage(base,0,0);
+  const out=g.getImageData(bx,by,bw,bh), d=out.data;
+  const t=document.createElement('canvas'); t.width=bw; t.height=bh; const tg=t.getContext('2d',{willReadFrequently:true});
+  tg.drawImage(blk,0,0); const K=tg.getImageData(0,0,bw,bh).data; tg.clearRect(0,0,bw,bh); tg.drawImage(wht,0,0); const Wt=tg.getImageData(0,0,bw,bh).data; tg.clearRect(0,0,bw,bh); tg.drawImage(map,0,0); const P=tg.getImageData(0,0,bw,bh).data;
+  const src=ART.img, sc=Math.min(1,1400/Math.max(ART.w,ART.h)), AW=Math.max(2,Math.round(ART.w*sc)), AH=Math.max(2,Math.round(ART.h*sc));
+  const ac=document.createElement('canvas'); ac.width=AW; ac.height=AH; const ag=ac.getContext('2d',{willReadFrequently:true}); ag.imageSmoothingQuality='high'; ag.drawImage(src,0,0,AW,AH);
+  const A=ag.getImageData(0,0,AW,AH).data, place=prodPlace(kind,k,AW,AH), aW=M.albW;
+  for(let i=0,n=bw*bh;i<n;i++){
+    const o=i*4, r=P[o], gg=P[o+1], b=P[o+2]; if(!(r|gg|b)) continue;
+    const xy=place((((r<<4)|(gg>>4))-1)/4094, ((((gg&15)<<8)|b)-1)/4094), ax=xy[0], ay=xy[1];
+    if(!(ax>=0&&ax<1&&ay>=0&&ay<1)) continue;
+    const fx=ax*(AW-1), fy=ay*(AH-1), x0=fx|0, y0=fy|0, tx=fx-x0, ty=fy-y0, x1=Math.min(AW-1,x0+1), y1=Math.min(AH-1,y0+1);
+    const p00=(y0*AW+x0)*4, p10=(y0*AW+x1)*4, p01=(y1*AW+x0)*4, p11=(y1*AW+x1)*4;
+    for(let c=0;c<3;c++){
+      const a=(SRGB2LIN[A[p00+c]]*(1-tx)+SRGB2LIN[A[p10+c]]*tx)*(1-ty)+(SRGB2LIN[A[p01+c]]*(1-tx)+SRGB2LIN[A[p11+c]]*tx)*ty;
+      const wl=SRGB2LIN[Wt[o+c]], kl=SRGB2LIN[K[o+c]], v=kl+(wl-kl)*a/aW[c];
+      d[o+c]=LIN2SRGB[v<=0?0:v>=1?4096:(v*4096)|0];
+    }
+  }
+  g.putImageData(out,bx,by);
+  PROD.cache[slot]={key,cv}; return cv;
+}
+function prodColour(kind){
+  if(kind==='mug') return state.garment==='colour'?null:'white';
+  if(kind==='tote') return state.garment==='black'?'black':state.garment==='colour'?null:'natural';
+  if(state.garment==='white') return 'white'; if(state.garment==='black') return 'black'; if(state.garment==='colour') return null;
+  return lum(ART.pal.avg)>0.55?'black':'white';
+}
+// draws the photo-real product, or the drawn one while the renders load (and for "From art" colours)
+function prodScene(ctx,W,H,kind,drawn){
+  const col=prodColour(kind), cv=col&&prodCompose(kind,col);
+  if(!cv) return drawn(ctx,W,H);
+  const N=cv.width, s=Math.max(W/N,H/N);
+  ctx.drawImage(cv,(W-N*s)/2,(H-N*s)/2,N*s,N*s);
+  signature(ctx,W,H,sigOn(kind==='mug'?[150,140,130]:[170,166,160]));
+}
 /* ---------- Photo templates (made in photo-templates.html, saved on this phone) ---------- */
 const FF_TPL={};
 function isScreenScene(sc){ return DEVICES.includes(sc) || String(sc).startsWith('ff:'); }
@@ -1004,9 +1074,9 @@ const DRAW = {
   },
   phone(ctx,W,H){ phoneScene(ctx,W,H,false); },
   galaxy(ctx,W,H){ phoneScene(ctx,W,H,true); },
-  shirt(ctx,W,H){ shirtScene(ctx,W,H); },
-  mug(ctx,W,H){ mugScene(ctx,W,H); },
-  tote(ctx,W,H){ toteScene(ctx,W,H); },
+  shirt(ctx,W,H){ prodScene(ctx,W,H,'shirt',shirtScene); },
+  mug(ctx,W,H){ prodScene(ctx,W,H,'mug',mugScene); },
+  tote(ctx,W,H){ prodScene(ctx,W,H,'tote',toteScene); },
   gallery(ctx,W,H){
     const wall = state.wall==='auto'?[241,240,236]:wallColor(), floorY=H*0.76, u=Math.min(W,H);
     ctx.fillStyle=rgb(wall); ctx.fillRect(0,0,W,floorY);
