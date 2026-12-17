@@ -274,7 +274,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts (screenshots or the images themselves, newest first). Tap a tile to move or remove it. Kept only on this phone.</p>
   </section>
-  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 44</span></p></section>
+  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 45</span></p></section>
 </div>
 </main>
 
@@ -512,7 +512,7 @@ function signature(ctx,W,H,color,opts={}){
   const tw=ctx.measureText(text).width, base={pos:opts.center?'bc':pos,x:opts.x,y:opts.y ?? (H-m)};
   const cands=[base];
   if(!opts.fixed){
-    const order = base.pos==='bl'?['bl','bc','br']:base.pos==='br'?['br','bc','bl']:['bc','br','bl'];
+    const order = [base.pos];   // keep the side you chose; only the height moves to find a clear spot
     for(const yy of [H-m, H-m*0.45]) for(const q of order) cands.push({pos:q,y:yy});
     for(const q of order) cands.push({pos:q,y:m+size});
   }
@@ -532,7 +532,7 @@ function signature(ctx,W,H,color,opts={}){
   let best=base, bestL=null;
   if(!opts.fixed){
     for(const c of cands){ const L=look(c); if(!bestL||L.sd<bestL.sd-0.5){ best=c; bestL=L; } if(L.sd<9) { best=c; bestL=L; break; } }
-    if(best!==base) ctx.fillStyle = bestL.lum>0.55 ? 'rgba(25,25,28,.72)' : 'rgba(255,255,255,.85)';
+    if(bestL && bestL.sd<999) ctx.fillStyle = bestL.lum>0.55 ? 'rgba(25,25,28,.72)' : 'rgba(255,255,255,.85)';   // dark on light, light on dark
     if(bestL && bestL.sd>=9){ ctx.shadowColor='rgba(0,0,0,.55)'; ctx.shadowBlur=size*0.6*S; }
   }
   const x=xOf(best);
