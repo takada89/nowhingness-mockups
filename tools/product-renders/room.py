@@ -41,12 +41,12 @@ def noise_mat(name,c0,c1,scale,rough,bump=0.05):
     nz=n.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value=scale; nz.inputs['Detail'].default_value=8
     cr=n.new('ShaderNodeValToRGB'); cr.color_ramp.elements[0].color=(*c0,1); cr.color_ramp.elements[1].color=(*c1,1); l.new(nz.outputs['Fac'],cr.inputs[0]); l.new(cr.outputs[0],b.inputs['Base Color'])
     bp=n.new('ShaderNodeBump'); bp.inputs['Strength'].default_value=bump; l.new(nz.outputs['Fac'],bp.inputs['Height']); l.new(bp.outputs[0],b.inputs['Normal']); return m
-def wood_mat(name,c0,c1,rough=0.45,scale=(1,1,1)):
+def wood_mat(name,c0,c1,rough=0.45,scale=(1,1,1),rings=1.0):
     m=bpy.data.materials.new(name); m.use_nodes=True; nt=m.node_tree; n=nt.nodes; l=nt.links; b=n['Principled BSDF']; b.inputs['Roughness'].default_value=rough
     tc=n.new('ShaderNodeTexCoord'); mp=n.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value=scale; l.new(tc.outputs['Object'],mp.inputs[0])
     nz=n.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value=3; nz.inputs['Detail'].default_value=6; nz.inputs['Distortion'].default_value=1.5; l.new(mp.outputs[0],nz.inputs['Vector'])
     wv=n.new('ShaderNodeTexWave'); wv.wave_type='RINGS'; wv.inputs['Scale'].default_value=1.2; wv.inputs['Distortion'].default_value=6; wv.inputs['Detail'].default_value=3; l.new(mp.outputs[0],wv.inputs['Vector'])
-    mx=n.new('ShaderNodeMath'); mx.operation='MULTIPLY_ADD'; mx.inputs[1].default_value=0.35; l.new(nz.outputs['Fac'],mx.inputs[0]); l.new(wv.outputs['Fac'],mx.inputs[2])
+    mx=n.new('ShaderNodeMath'); mx.operation='MULTIPLY_ADD'; mx.inputs[1].default_value=0.35 if rings else 1.0; l.new(nz.outputs['Fac'],mx.inputs[0]); (l.new(wv.outputs['Fac'],mx.inputs[2]) if rings else None)
     cr=n.new('ShaderNodeValToRGB'); cr.color_ramp.elements[0].color=(*c0,1); cr.color_ramp.elements[1].color=(*c1,1); l.new(mx.outputs[0],cr.inputs[0]); l.new(cr.outputs[0],b.inputs['Base Color'])
     bp=n.new('ShaderNodeBump'); bp.inputs['Strength'].default_value=0.04; l.new(mx.outputs[0],bp.inputs['Height']); l.new(bp.outputs[0],b.inputs['Normal']); return m
 
@@ -66,7 +66,7 @@ def frame_obj(mat):
     bmesh.ops.recalc_face_normals(bm,faces=bm.faces)
     me=bpy.data.meshes.new('frame'); bm.to_mesh(me); bm.free(); o=bpy.data.objects.new('frame',me); sc.collection.objects.link(o)
     b=o.modifiers.new('bv','BEVEL'); b.width=0.0025; b.segments=3; o.data.materials.append(mat); return o
-FRAME_MATS={'black':M('fblack',(0.018,0.018,0.02),0.35),'white':M('fwhite',(0.82,0.81,0.78),0.4),'oak':wood_mat('foak',(0.5,0.34,0.19),(0.62,0.45,0.27),0.4,(25,25,25))}
+FRAME_MATS={'black':M('fblack',(0.018,0.018,0.02),0.35),'white':M('fwhite',(0.82,0.81,0.78),0.4),'oak':wood_mat('foak',(0.5,0.34,0.19),(0.6,0.43,0.25),0.4,(40,40,40),rings=0)}
 frame=frame_obj(FRAME_MATS[FRAMES[0]])
 # mat board with a bevelled window, art paper behind it, glass in front
 bm=bmesh.new(); mw,mh=ow-2*FW,oh-2*FW; MY=-0.012
@@ -144,10 +144,12 @@ else:
     s.rotation_euler=(mathutils.Vector((0,0,CZ))-s.location).to_track_quat('-Z','Y').to_euler()
     bpy.ops.object.light_add(type='AREA',location=(0,-3.5,2.8)); f=bpy.context.object; f.data.size=4; f.data.energy=1000
     f.rotation_euler=(mathutils.Vector((0,0,1.4))-f.location).to_track_quat('-Z','Y').to_euler()
-    bpy.ops.object.camera_add(location=(0.45,-3.3,1.3)); cam=bpy.context.object; cam.data.lens=82
-    cam.rotation_euler=(mathutils.Vector((0.02,0,1.42))-cam.location).to_track_quat('-Z','Y').to_euler()
+    bpy.ops.object.camera_add(location=(0,-3.3,1.42)); cam=bpy.context.object; cam.data.lens=82
+    cam.rotation_euler=(mathutils.Vector((0,0,1.42))-cam.location).to_track_quat('-Z','Y').to_euler()
     wcol=(0.9,0.9,0.9); wstr=0.3
 sc.camera=cam
+for o in sc.objects:   # no bright light streaks on the glass
+    if o.type=='LIGHT': o.visible_glossy=False
 w=bpy.data.worlds.new('w'); sc.world=w; w.use_nodes=True; w.node_tree.nodes['Background'].inputs[0].default_value=(*wcol,1); w.node_tree.nodes['Background'].inputs[1].default_value=wstr
 def border(on):
     sc.render.use_border=bool(on and BBOX); sc.render.use_crop_to_border=False
@@ -161,7 +163,7 @@ if not ONLYWRAP:
     for i,fr in enumerate(FRAMES):
         frame.data.materials[0]=FRAME_MATS[fr]
         alb.outputs[0].default_value=(0.85,0.85,0.83,1)
-        if i==0: border(False)
+        if i==0 and not os.environ.get('CROPONLY'): border(False)
         else: BB=BBOX; BBOX=FBOX; border(True); BBOX=BB
         go(f'{OUT}_{fr}_pw.png')
         alb.outputs[0].default_value=(0,0,0,1); border(True); go(f'{OUT}_{fr}_pb.png'); border(False)

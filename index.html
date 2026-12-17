@@ -274,7 +274,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts (screenshots or the images themselves, newest first). Tap a tile to move or remove it. Kept only on this phone.</p>
   </section>
-  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 47</span></p></section>
+  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 48</span></p></section>
 </div>
 </main>
 
@@ -893,12 +893,14 @@ function prodCompose(kind,col){
     const o=i*4, r=P[o], gg=P[o+1], b=P[o+2]; if(!(r|gg|b)) continue;
     const xy=place((((r<<4)|(gg>>4))-1)/4094, ((((gg&15)<<8)|b)-1)/4094), ax=xy[0], ay=xy[1];
     if(!(ax>=0&&ax<1&&ay>=0&&ay<1)) continue;
+    const xi=i%bw, nb=q=>!(P[q]|P[q+1]|P[q+2]), edge=xi===0||xi===bw-1||i<bw||i>=n-bw||nb(o-4)||nb(o+4)||nb(o-bw*4)||nb(o+bw*4)
+      || ax<0.5/AW || ay<0.5/AH || ax>1-0.5/AW || ay>1-0.5/AH;   // soften the outline so straight edges don't look stepped
     const fx=ax*(AW-1), fy=ay*(AH-1), x0=fx|0, y0=fy|0, tx=fx-x0, ty=fy-y0, x1=Math.min(AW-1,x0+1), y1=Math.min(AH-1,y0+1);
     const p00=(y0*AW+x0)*4, p10=(y0*AW+x1)*4, p01=(y1*AW+x0)*4, p11=(y1*AW+x1)*4;
     for(let c=0;c<3;c++){
       const a=(SRGB2LIN[A[p00+c]]*(1-tx)+SRGB2LIN[A[p10+c]]*tx)*(1-ty)+(SRGB2LIN[A[p01+c]]*(1-tx)+SRGB2LIN[A[p11+c]]*tx)*ty;
       const wl=SRGB2LIN[Wt[o+c]], kl=SRGB2LIN[K[o+c]], v=kl+(wl-kl)*a/aW[c];
-      d[o+c]=LIN2SRGB[v<=0?0:v>=1?4096:(v*4096)|0];
+      const ov=LIN2SRGB[v<=0?0:v>=1?4096:(v*4096)|0]; d[o+c]=edge?(d[o+c]+ov)>>1:ov;
     }
   }
   g.putImageData(out,bx,by);
@@ -917,7 +919,7 @@ function prodColour(kind){
 function galleryLabel(ctx,W,H,cv,kind,ox,oy,s){
   const M=PROD.meta[kind], [bx,by,bw,bh]=M.box, [WW,WH]=roomWindow(kind), ppm=bw/(WW+0.01)*s;
   const cx=ox+(bx+bw/2)*s, cy=oy+(by+bh/2)*s, fr=(WW/2+0.093)*ppm, fb=(WH/2+0.093)*ppm;
-  const lw=0.12*ppm, lh=0.07*ppm, u=Math.min(W,H); let lx=cx+fr+0.07*ppm; if(lx+lw>W-u*0.02) lx=Math.max(u*0.02,cx-fr-0.07*ppm-lw); const ly=Math.min(H-lh-u*0.02,cy+fb-lh);
+  const lw=0.12*ppm, lh=0.07*ppm, u=Math.min(W,H); let lx=cx+fr+0.07*ppm; if(lx+lw>W-u*0.02) lx=cx-fr-0.07*ppm-lw; if(lx<u*0.02) return; /* no room beside the frame: leave the label out */ const ly=Math.min(H-lh-u*0.02,cy+fb-lh);
   let k=1; try{ const px=cv.getContext('2d').getImageData(Math.round((lx+lw/2-ox)/s),Math.round((ly+lh/2-oy)/s),1,1).data; k=Math.min(1.05,(px[0]+px[1]+px[2])/3/235); }catch(e){}
   const c=v=>Math.round(Math.min(255,v*k));
   ctx.save(); shadow(ctx,lw*0.05,0,lw*0.03,'rgba(0,0,0,.22)'); ctx.fillStyle=`rgb(${c(250)},${c(249)},${c(246)})`; ctx.fillRect(lx,ly,lw,lh); noShadow(ctx);
