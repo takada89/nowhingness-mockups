@@ -274,7 +274,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts (screenshots or the images themselves, newest first). Tap a tile to move or remove it. Kept only on this phone.</p>
   </section>
-  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 45</span></p></section>
+  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 46</span></p></section>
 </div>
 </main>
 
@@ -926,7 +926,12 @@ function prodScene(ctx,W,H,kind,drawn){
   else col=prodColour(kind);
   const cv=col&&prodCompose(kind,col);
   if(!cv) return drawn(ctx,W,H);
-  const N=cv.width, s=Math.max(W/N,H/N), ox=(W-N*s)/2, oy=(H-N*s)/2;
+  const N=cv.width, M=PROD.meta[kind], room=/^(living|gallery)_/.test(kind);
+  // rooms: keep the frame in the middle of any size, and let Art size above 100% move in closer
+  const z=room?Math.max(1,1+(state.artSize-1)*2.4):1, s=Math.max(W/N,H/N)*z;
+  let ox=(W-N*s)/2, oy=(H-N*s)/2;
+  if(room){ const [bx,by,bw,bh]=M.box, fx=bx+bw/2, fy=by+bh/2;
+    ox=Math.min(0,Math.max(W-N*s,W/2-fx*s)); oy=Math.min(0,Math.max(H-N*s,H/2-fy*s)); }
   ctx.drawImage(cv,ox,oy,N*s,N*s);
   if(kind.startsWith('gallery')) galleryLabel(ctx,W,H,cv,kind,ox,oy,s);
   signature(ctx,W,H,sigOn(kind==='mug'?[150,140,130]:kind.startsWith('living')?[120,100,80]:[170,166,160]));
