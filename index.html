@@ -274,7 +274,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts (screenshots or the images themselves, newest first). Tap a tile to move or remove it. Kept only on this phone.</p>
   </section>
-  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 46</span></p></section>
+  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 47</span></p></section>
 </div>
 </main>
 
@@ -384,9 +384,11 @@ function drawCover(ctx,img,iw,ih,x,y,w,h,fx=.5,fy=.5,zoom=1){
   const s=Math.max(w/iw,h/ih)*zoom, sw=w/s, sh=h/s;
   let sx=fx*iw-sw/2, sy=fy*ih-sh/2;
   sx=Math.max(0,Math.min(iw-sw,sx)); sy=Math.max(0,Math.min(ih-sh,sy));
-  ctx.drawImage(img,sx,sy,sw,sh,x,y,w,h);
+  const kx=(img.naturalWidth||img.width)/iw;   // the image may be a smaller copy of the art
+  ctx.drawImage(img,sx*kx,sy*kx,sw*kx,sh*kx,x,y,w,h);
 }
-function art(ctx,x,y,w,h){ctx.drawImage(ART.img,x,y,w,h);}
+function artSrc(){ return PREVIEW&&ART.mid?ART.mid:ART.img; }   // smaller copy for live previews, full size for saving
+function art(ctx,x,y,w,h){ctx.drawImage(artSrc(),x,y,w,h);}
 /* scale a layout fraction by the Art size slider, capped so things stay on the canvas */
 const K=(f,cap=0.97)=>Math.min(cap,f*state.artSize);
 /* fill a device screen: blurred art behind, then the art (contained, or covering if Fill screen is on / aspect is close) */
@@ -483,7 +485,7 @@ function screenArt(ctx,sx,sy,sw,sh,sr,dress){
   ctx.drawImage(ART.small,sx-sw*0.1,sy-sh*0.1,sw*1.2,sh*1.2);
   ctx.fillStyle='rgba(0,0,0,.35)'; ctx.fillRect(sx,sy,sw,sh);
   const ar=ART.w/ART.h, sar=sw/sh;
-  if(state.fillScreen || Math.abs(ar-sar)/sar<0.18) drawCover(ctx,ART.img,ART.w,ART.h,sx,sy,sw,sh,state.pan.x,state.pan.y);
+  if(state.fillScreen || Math.abs(ar-sar)/sar<0.18) drawCover(ctx,artSrc(),ART.w,ART.h,sx,sy,sw,sh,state.pan.x,state.pan.y);
   else { const r=fit(ART.w,ART.h,sw*0.97,sh*0.94); art(ctx,sx+(sw-r.w)/2,sy+(sh-r.h)/2,r.w,r.h); }
   const gl=ctx.createLinearGradient(sx,sy,sx+sw,sy+sh*0.6); gl.addColorStop(0,'rgba(255,255,255,.12)'); gl.addColorStop(.45,'rgba(255,255,255,0)');
   ctx.fillStyle=gl; ctx.fillRect(sx,sy,sw,sh);
@@ -517,14 +519,17 @@ function signature(ctx,W,H,color,opts={}){
     for(const q of order) cands.push({pos:q,y:m+size});
   }
   const xOf=c=>c.x ?? (c.pos==='bc'?W/2:c.pos==='bl'?m:W-m);
+  let snap=null;                                       // one small copy of the canvas, read once (reading the full canvas per spot stalled the page)
+  const getSnap=()=>{ if(snap) return snap; const cv=ctx.canvas, q=Math.min(1,600/cv.width), sc=document.createElement('canvas'); sc.width=Math.max(1,Math.round(cv.width*q)); sc.height=Math.max(1,Math.round(cv.height*q));
+    const g=sc.getContext('2d',{willReadFrequently:true}); g.drawImage(cv,0,0,sc.width,sc.height); return snap={q,w:sc.width,h:sc.height,d:g.getImageData(0,0,sc.width,sc.height).data}; };
   const look=c=>{                                      // how busy the background is under the text (0 = plain)
     try{
       const x=xOf(c), x0=c.pos==='bc'?x-tw/2:c.pos==='bl'?x:x-tw, T=ctx.getTransform();
       const px0=Math.max(0,Math.floor(T.a*(x0-size*0.4)+T.e)), py0=Math.max(0,Math.floor(T.d*(c.y-size*1.05)+T.f));
       const px1=Math.min(ctx.canvas.width,Math.ceil(T.a*(x0+tw+size*0.4)+T.e)), py1=Math.min(ctx.canvas.height,Math.ceil(T.d*(c.y+size*0.35)+T.f));
       if(px1-px0<2||py1-py0<2) return {sd:999,lum:0};
-      const d=ctx.getImageData(px0,py0,px1-px0,py1-py0).data; let n=0,sum=0,sq=0,trans=0;
-      for(let i=0;i<d.length;i+=8){ if(d[i+3]<200){ trans++; continue; } const l=.3*d[i]+.59*d[i+1]+.11*d[i+2]; n++; sum+=l; sq+=l*l; }
+      const sn=getSnap(), d=sn.d, X0=Math.floor(px0*sn.q), Y0=Math.floor(py0*sn.q), X1=Math.min(sn.w,Math.ceil(px1*sn.q)), Y1=Math.min(sn.h,Math.ceil(py1*sn.q)); let n=0,sum=0,sq=0,trans=0;
+      for(let yy=Y0;yy<Y1;yy++) for(let xx=X0;xx<X1;xx++){ const i=(yy*sn.w+xx)*4; if(d[i+3]<200){ trans++; continue; } const l=.3*d[i]+.59*d[i+1]+.11*d[i+2]; n++; sum+=l; sq+=l*l; }
       if(!n||trans>n) return {sd:999,lum:0};
       const mean=sum/n; return {sd:Math.sqrt(Math.max(0,sq/n-mean*mean)),lum:mean/255};
     }catch(e){ return {sd:0,lum:.5}; }
@@ -853,10 +858,13 @@ function prodImg(src){
 const SRGB2LIN=new Float32Array(256).map((_,i)=>{ const c=i/255; return c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4); });
 const LIN2SRGB=new Uint8ClampedArray(4097).map((_,i)=>{ const c=i/4096; return Math.round(255*(c<=0.0031308?c*12.92:1.055*Math.pow(c,1/2.4)-0.055)); });
 // where the art sits on each product, in metres on the real object; returns art coordinates 0..1 for a map value
+function roomWindow(kind){ const o=kind.slice(-1); return o==='p'?[0.36,0.45]:o==='l'?[0.45,0.36]:[0.4,0.4]; }
+function roomOrient(){ const a=ART.w/ART.h; return a>1.12?'_l':a<0.89?'_p':'_s'; }
 function prodPlace(kind,k,aw,ah){
   if(/^(living|gallery)_/.test(kind)){ // framed print: art inside the mat window, contained, centred
-    const por=kind.endsWith('_p'), WW=por?0.36:0.45, WH=por?0.45:0.36, PW=WW+0.01, PH=WH+0.01, kk=Math.min(1,k);
+    const [WW,WH]=roomWindow(kind), PW=WW+0.01, PH=WH+0.01, kk=Math.min(1,k);
     let w=WW*kk, h=w*ah/aw; if(h>WH*kk){ h=WH*kk; w=h*aw/ah; }
+    if(kk>=1 && Math.abs(Math.log((aw/ah)/(WW/WH)))<0.07){ w=WW; h=WH; if(aw/ah>WW/WH) w=WH*aw/ah; else h=WW*ah/aw; } // nearly the window's shape: fill it, no thin paper strips
     return (u,v)=>[(u*PW-PW/2)/w+0.5, 0.5-(v*PH-PH/2)/h]; }
   if(kind==='case'){ const CA=0.078/0.162; // fills the whole back, like a printed case
     return aw/ah>CA ? (u,v)=>[0.5+(u-0.5)*CA*ah/aw, 1-v] : (u,v)=>[u, 0.5-(v-0.5)*(aw/ah)/CA]; }
@@ -871,7 +879,7 @@ function prodCompose(kind,col){
   prodLoad(); const M=PROD.meta&&PROD.meta[kind]; if(!M) return null;
   const base=prodImg(`${kind}_${col}.jpg`), wht=prodImg(`${kind}_${col}_w.jpg`), blk=prodImg(`${kind}_${col}_k.jpg`), map=prodImg(`${kind}_map.png`);
   if(!base||!wht||!blk||!map) return null;
-  const k=Math.max(0.6,Math.min(1.25,state.artSize)), key=[ART.name,ART.w,ART.h,k].join('|'), slot=kind+'_'+col;
+  const k=Math.max(0.6,Math.min(/^(living|gallery)_|^case/.test(kind)?1:1.25,state.artSize)), key=[ART.name,ART.w,ART.h,k].join('|'), slot=kind+'_'+col;
   if(PROD.cache[slot]&&PROD.cache[slot].key===key) return PROD.cache[slot].cv;
   const N=M.size, [bx,by,bw,bh]=M.box, cv=document.createElement('canvas'); cv.width=N; cv.height=N;
   const g=cv.getContext('2d',{willReadFrequently:true}); g.drawImage(base,0,0);
@@ -907,7 +915,7 @@ function prodColour(kind){
 }
 // small museum label beside the framed print, lit like the wall around it
 function galleryLabel(ctx,W,H,cv,kind,ox,oy,s){
-  const M=PROD.meta[kind], [bx,by,bw,bh]=M.box, por=kind.endsWith('_p'), WW=por?0.36:0.45, WH=por?0.45:0.36, ppm=bw/(WW+0.01)*s;
+  const M=PROD.meta[kind], [bx,by,bw,bh]=M.box, [WW,WH]=roomWindow(kind), ppm=bw/(WW+0.01)*s;
   const cx=ox+(bx+bw/2)*s, cy=oy+(by+bh/2)*s, fr=(WW/2+0.093)*ppm, fb=(WH/2+0.093)*ppm;
   const lw=0.12*ppm, lh=0.07*ppm, u=Math.min(W,H); let lx=cx+fr+0.07*ppm; if(lx+lw>W-u*0.02) lx=Math.max(u*0.02,cx-fr-0.07*ppm-lw); const ly=Math.min(H-lh-u*0.02,cy+fb-lh);
   let k=1; try{ const px=cv.getContext('2d').getImageData(Math.round((lx+lw/2-ox)/s),Math.round((ly+lh/2-oy)/s),1,1).data; k=Math.min(1.05,(px[0]+px[1]+px[2])/3/235); }catch(e){}
@@ -922,13 +930,16 @@ function galleryLabel(ctx,W,H,cv,kind,ox,oy,s){
 // draws the photo-real product, or the drawn one while the renders load (and for "From art" colours)
 function prodScene(ctx,W,H,kind,drawn){
   let col;
-  if(kind==='living'||kind==='gallery'){ col=state.frame==='none'?null:state.frame; kind+=(ART.w>ART.h*1.05?'_l':'_p'); }
+  if(kind==='living'||kind==='gallery'){ col=state.frame==='none'?null:state.frame; kind+=PROD.meta&&!PROD.meta[kind+roomOrient()]&&roomOrient()==='_s'?(ART.w>=ART.h?'_l':'_p'):roomOrient(); }
   else col=prodColour(kind);
   const cv=col&&prodCompose(kind,col);
   if(!cv) return drawn(ctx,W,H);
   const N=cv.width, M=PROD.meta[kind], room=/^(living|gallery)_/.test(kind);
   // rooms: keep the frame in the middle of any size, and let Art size above 100% move in closer
-  const z=room?Math.max(1,1+(state.artSize-1)*2.4):1, s=Math.max(W/N,H/N)*z;
+  let z=room?Math.max(1,1+(state.artSize-1)*2.4):1;
+  if(room){ const [WW,WH]=roomWindow(kind), ppm=M.box[2]/(WW+0.01), s0=Math.max(W/N,H/N); // never zoom past the frame's edges
+    z=Math.max(1,Math.min(z,0.86*W/((WW+0.19)*ppm*s0),0.86*H/((WH+0.19)*ppm*s0))); }
+  const s=Math.max(W/N,H/N)*z;
   let ox=(W-N*s)/2, oy=(H-N*s)/2;
   if(room){ const [bx,by,bw,bh]=M.box, fx=bx+bw/2, fy=by+bh/2;
     ox=Math.min(0,Math.max(W-N*s,W/2-fx*s)); oy=Math.min(0,Math.max(H-N*s,H/2-fy*s)); }
@@ -1367,7 +1378,7 @@ const DRAW = {
     signature(ctx,W,H,sigOn(bg),{y:y+r.h+sigSpace*0.72,pos:state.sigPos,x:state.sigPos==='bl'?x:state.sigPos==='br'?x+r.w:W/2,fixed:true});
   },
   detail(ctx,W,H){
-    drawCover(ctx,ART.img,ART.w,ART.h,0,0,W,H,state.focus.x,state.focus.y,state.zoom);
+    drawCover(ctx,artSrc(),ART.w,ART.h,0,0,W,H,state.focus.x,state.focus.y,state.zoom);
     const g=ctx.createLinearGradient(0,H*0.8,0,H); g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,0,.35)');
     ctx.fillStyle=g; ctx.fillRect(0,H*0.8,W,H*0.2);
     signature(ctx,W,H,'rgba(255,255,255,.88)',{fixed:true});
@@ -1412,7 +1423,11 @@ function tri(ctx,img,s0,s1,s2,d0,d1,d2,pad){
   const g=p=>{const dx=p[0]-cx, dy=p[1]-cy, l=Math.hypot(dx,dy)||1; return [p[0]+dx/l*pad, p[1]+dy/l*pad];};
   const [e0,e1,e2]=[g(d0),g(d1),g(d2)];
   ctx.save(); ctx.beginPath(); ctx.moveTo(e0[0],e0[1]); ctx.lineTo(e1[0],e1[1]); ctx.lineTo(e2[0],e2[1]); ctx.closePath(); ctx.clip();
-  ctx.transform(A,B,C,D,E,F); ctx.drawImage(img,0,0); ctx.restore();
+  // draw only this triangle's patch of the source, not the whole image clipped (much faster)
+  const iw=img.width||img.naturalWidth, ih=img.height||img.naturalHeight;
+  const x0=Math.max(0,Math.floor(Math.min(s0[0],s1[0],s2[0])-2)), y0=Math.max(0,Math.floor(Math.min(s0[1],s1[1],s2[1])-2));
+  const x1=Math.min(iw,Math.ceil(Math.max(s0[0],s1[0],s2[0])+2)), y1=Math.min(ih,Math.ceil(Math.max(s0[1],s1[1],s2[1])+2));
+  ctx.transform(A,B,C,D,E,F); if(x1>x0&&y1>y0) ctx.drawImage(img,x0,y0,x1-x0,y1-y0,x0,y0,x1-x0,y1-y0); ctx.restore();
 }
 
 /* ---------- render ---------- */

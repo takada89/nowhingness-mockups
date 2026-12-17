@@ -51,7 +51,7 @@ def wood_mat(name,c0,c1,rough=0.45,scale=(1,1,1)):
     bp=n.new('ShaderNodeBump'); bp.inputs['Strength'].default_value=0.04; l.new(mx.outputs[0],bp.inputs['Height']); l.new(bp.outputs[0],b.inputs['Normal']); return m
 
 # ---------- the framed print ----------
-AW,AH=(0.36,0.45) if ORIENT=='p' else (0.45,0.36)     # art window (4:5 or 5:4)
+AW,AH=(0.36,0.45) if ORIENT=='p' else (0.45,0.36) if ORIENT=='l' else (0.4,0.4)     # art window (4:5, 5:4 or square)
 MAT=0.065; FW=0.028; FD=0.032
 CZ=1.45 if ROOM=='living' else 1.5; WALLY=0.0
 ow,oh=AW+2*MAT+2*FW, AH+2*MAT+2*FW

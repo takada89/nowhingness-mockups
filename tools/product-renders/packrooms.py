@@ -5,7 +5,7 @@ COLS=['black','white','oak']
 try: meta=json.load(open(f'{OUT}/meta.json'))
 except Exception: meta={}
 for room in ('living','gallery'):
-  for o in ('p','l'):
+  for o in ('p','l','s'):
     name=f'{room}_{o}'; pre=f'{SRC}/{name}'
     if not all(os.path.exists(f'{pre}_{c}_{k}.png') for c in COLS for k in ('pw','pb')): print('skip',name); continue
     x=list(OpenEXR.File(f'{pre}_wrap.exr').channels().values())[0].pixels
@@ -16,7 +16,7 @@ for room in ('living','gallery'):
     Image.fromarray(rgb).save(f'{OUT}/{name}_map.png',optimize=True)
     full=Image.open(f'{pre}_{COLS[0]}_pw.png').convert('RGBA')
     FB=BX=None
-    for ln in open(f'{SRC}/../run.log'):
+    for ln in [l for f in ('run.log','run_s.log') if os.path.exists(f'{SRC}/../'+f) for l in open(f'{SRC}/../'+f)]:
         t=ln.split()
         if t[:2]==[room,o]: BX=tuple(map(int,t[2].split(','))); FB=tuple(map(int,t[3].split(',')))
     def paste(dst,src,b): d=dst.copy(); d.paste(src.crop(b),b[:2]); return d
