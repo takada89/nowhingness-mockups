@@ -274,7 +274,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts (screenshots or the images themselves, newest first). Tap a tile to move or remove it. Kept only on this phone.</p>
   </section>
-  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 43</span></p></section>
+  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 44</span></p></section>
 </div>
 </main>
 
@@ -972,6 +972,15 @@ async function loadPhotoTemplates(){
   if(String(state.scene).startsWith('ff:') && !DRAW[state.scene]){ state.scene='frame'; persist(); chips($('sceneChips'),SCENES,'scene'); }
   refresh();
 }
+function trueAspect(q,W,H){ // real width/height of a rectangle seen in perspective (q: TL,TR,BR,BL in px; camera centred on the photo), or null
+  const c=([x,y])=>[x-W/2,y-H/2,1], m1=c(q[0]), m2=c(q[1]), m4=c(q[2]), m3=c(q[3]);
+  const cr=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]], dt=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const k2=dt(cr(m1,m4),m3)/dt(cr(m2,m4),m3), k3=dt(cr(m1,m4),m2)/dt(cr(m3,m4),m2);
+  const n2=m2.map((v,i)=>k2*v-m1[i]), n3=m3.map((v,i)=>k3*v-m1[i]), f2=-(n2[0]*n3[0]+n2[1]*n3[1])/(n2[2]*n3[2]);
+  if(!(f2>0)||!isFinite(f2)) return null; const D=Math.max(W,H); if(f2<0.16*D*D||f2>36*D*D) return null;
+  const a=Math.sqrt((n2[0]**2+n2[1]**2)/f2+n2[2]**2)/Math.sqrt((n3[0]**2+n3[1]**2)/f2+n3[2]**2);
+  return a>0.25&&a<4?a:null;
+}
 function ffScene(ctx,W,H,T){
   const u=Math.min(W,H), bw=T.bw, bh=T.bh;
   // place the photo: cover the canvas, but zoom out (with a blurred fill) if that would cut off a screen
@@ -992,7 +1001,8 @@ function ffScene(ctx,W,H,T){
     // screen shape in its own flat space
     const c=f.corners, tw=(Math.hypot((c[1].x-c[0].x)*bw,(c[1].y-c[0].y)*bh)+Math.hypot((c[2].x-c[3].x)*bw,(c[2].y-c[3].y)*bh))/2,
           th=(Math.hypot((c[3].x-c[0].x)*bw,(c[3].y-c[0].y)*bh)+Math.hypot((c[2].x-c[1].x)*bw,(c[2].y-c[1].y)*bh))/2;
-    const asp=Math.max(0.2,Math.min(5,tw/Math.max(1,th)));
+    // draw the screen at its real shape, so square icons and the art aren't squashed by the photo's perspective
+    const asp=Math.max(0.2,Math.min(5,trueAspect(c.map(p=>[p.x*bw,p.y*bh]),bw,bh)||tw/Math.max(1,th)));
     const L=Math.round(Math.min(2400,Math.max(tw,th)*k*S*1.15)), TW=asp>=1?L:Math.round(L*asp), TH=asp>=1?Math.round(L/asp):L;
     const tex=document.createElement('canvas'); tex.width=Math.max(8,TW); tex.height=Math.max(8,TH); const g=tex.getContext('2d');
     const inset=+f.inset||0, margin=inset*Math.min(asp,1), hx=Math.max(0.02,0.5-margin/asp), hy=Math.max(0.02,0.5-margin);
