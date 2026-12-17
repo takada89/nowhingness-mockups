@@ -52,7 +52,7 @@ def wood_mat(name,c0,c1,rough=0.45,scale=(1,1,1),rings=1.0):
 
 # ---------- the framed print ----------
 AW,AH=(0.36,0.45) if ORIENT=='p' else (0.45,0.36) if ORIENT=='l' else (0.4,0.4)     # art window (4:5, 5:4 or square)
-MAT=0.065; FW=0.028; FD=0.032
+MAT=0.035; FW=0.028; FD=0.032
 CZ=1.45 if ROOM=='living' else 1.5; WALLY=0.0
 ow,oh=AW+2*MAT+2*FW, AH+2*MAT+2*FW
 def frame_obj(mat):

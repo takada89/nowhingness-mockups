@@ -274,7 +274,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts (screenshots or the images themselves, newest first). Tap a tile to move or remove it. Kept only on this phone.</p>
   </section>
-  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 48</span></p></section>
+  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 49</span></p></section>
 </div>
 </main>
 
@@ -904,7 +904,41 @@ function prodCompose(kind,col){
     }
   }
   g.putImageData(out,bx,by);
-  PROD.cache[slot]={key,cv}; return cv;
+  PROD.cache[slot]={key,cv,K,Wt,P,bw,bh}; return cv;
+}
+// rooms zoomed in: redraw the print at output resolution so the art stays sharp instead of an upscaled render
+function roomSharp(ctx,kind,col,ox,oy,s){
+  const T=ctx.getTransform(); ox=T.a*ox+T.e; oy=T.d*oy+T.f; s*=T.a;   // work in canvas pixels, not the scaled drawing units
+  const M=PROD.meta[kind], C=PROD.cache[kind+'_'+col]; if(!C||!C.K||s<1.05) return;
+  const {K,Wt,P,bw,bh}=C, [bx,by]=M.box, aW=M.albW, cw=ctx.canvas.width, ch=ctx.canvas.height;
+  const hk=[ART.name,ART.w,ART.h].join('|');
+  if(!PROD.hiArt||PROD.hiArt.key!==hk){ const sc=Math.min(1,3200/Math.max(ART.w,ART.h)), w=Math.max(2,Math.round(ART.w*sc)), h=Math.max(2,Math.round(ART.h*sc));
+    const c=document.createElement('canvas'); c.width=w; c.height=h; const g=c.getContext('2d',{willReadFrequently:true}); g.imageSmoothingQuality='high'; g.drawImage(ART.img,0,0,w,h);
+    PROD.hiArt={key:hk,w,h,A:g.getImageData(0,0,w,h).data}; }
+  const {w:AW,h:AH,A}=PROD.hiArt, place=prodPlace(kind,1,AW,AH);
+  const X0=Math.max(0,Math.floor(ox+bx*s)), Y0=Math.max(0,Math.floor(oy+by*s)), X1=Math.min(cw,Math.ceil(ox+(bx+bw)*s)), Y1=Math.min(ch,Math.ceil(oy+(by+bh)*s));
+  if(X1<=X0||Y1<=Y0) return;
+  const img=ctx.getImageData(X0,Y0,X1-X0,Y1-Y0), d=img.data, RW=X1-X0;
+  const U=new Float32Array(bw*bh), V=new Float32Array(bw*bh), ok=new Uint8Array(bw*bh);
+  for(let i=0,n=bw*bh;i<n;i++){ const o=i*4, r=P[o], g=P[o+1], b=P[o+2]; if(!(r|g|b)) continue; ok[i]=1; U[i]=(((r<<4)|(g>>4))-1)/4094; V[i]=((((g&15)<<8)|b)-1)/4094; }
+  const L=SRGB2LIN;
+  for(let Y=Y0;Y<Y1;Y++){ const sy=(Y+0.5-oy)/s-by-0.5, y0=Math.floor(sy), ty=sy-y0; if(y0<0||y0+1>=bh) continue;
+    for(let X=X0;X<X1;X++){ const sx=(X+0.5-ox)/s-bx-0.5, x0=Math.floor(sx), tx=sx-x0; if(x0<0||x0+1>=bw) continue;
+      const i00=y0*bw+x0, i10=i00+1, i01=i00+bw, i11=i01+1; if(!(ok[i00]&ok[i10]&ok[i01]&ok[i11])) continue;   // outline: keep the blended render
+      const w00=(1-tx)*(1-ty), w10=tx*(1-ty), w01=(1-tx)*ty, w11=tx*ty;
+      const xy=place(U[i00]*w00+U[i10]*w10+U[i01]*w01+U[i11]*w11, V[i00]*w00+V[i10]*w10+V[i01]*w01+V[i11]*w11), ax=xy[0], ay=xy[1];
+      if(!(ax>=0&&ax<1&&ay>=0&&ay<1)) continue;
+      const fx=ax*(AW-1), fy=ay*(AH-1), a0=fx|0, b0=fy|0, u=fx-a0, v=fy-b0, a1=Math.min(AW-1,a0+1), b1=Math.min(AH-1,b0+1);
+      const q00=(b0*AW+a0)*4, q10=(b0*AW+a1)*4, q01=(b1*AW+a0)*4, q11=(b1*AW+a1)*4, o=((Y-Y0)*RW+(X-X0))*4;
+      for(let c=0;c<3;c++){
+        const a=(L[A[q00+c]]*(1-u)+L[A[q10+c]]*u)*(1-v)+(L[A[q01+c]]*(1-u)+L[A[q11+c]]*u)*v;
+        const wl=L[Wt[i00*4+c]]*w00+L[Wt[i10*4+c]]*w10+L[Wt[i01*4+c]]*w01+L[Wt[i11*4+c]]*w11;
+        const kl=L[K[i00*4+c]]*w00+L[K[i10*4+c]]*w10+L[K[i01*4+c]]*w01+L[K[i11*4+c]]*w11;
+        const val=kl+(wl-kl)*a/aW[c]; d[o+c]=LIN2SRGB[val<=0?0:val>=1?4096:(val*4096)|0];
+      }
+    }
+  }
+  ctx.putImageData(img,X0,Y0);
 }
 function prodColour(kind){
   if(kind==='case') return state.garment==='white'?'white':'black';
@@ -918,7 +952,7 @@ function prodColour(kind){
 // small museum label beside the framed print, lit like the wall around it
 function galleryLabel(ctx,W,H,cv,kind,ox,oy,s){
   const M=PROD.meta[kind], [bx,by,bw,bh]=M.box, [WW,WH]=roomWindow(kind), ppm=bw/(WW+0.01)*s;
-  const cx=ox+(bx+bw/2)*s, cy=oy+(by+bh/2)*s, fr=(WW/2+0.093)*ppm, fb=(WH/2+0.093)*ppm;
+  const cx=ox+(bx+bw/2)*s, cy=oy+(by+bh/2)*s, fr=(WW/2+0.063)*ppm, fb=(WH/2+0.063)*ppm;
   const lw=0.12*ppm, lh=0.07*ppm, u=Math.min(W,H); let lx=cx+fr+0.07*ppm; if(lx+lw>W-u*0.02) lx=cx-fr-0.07*ppm-lw; if(lx<u*0.02) return; /* no room beside the frame: leave the label out */ const ly=Math.min(H-lh-u*0.02,cy+fb-lh);
   let k=1; try{ const px=cv.getContext('2d').getImageData(Math.round((lx+lw/2-ox)/s),Math.round((ly+lh/2-oy)/s),1,1).data; k=Math.min(1.05,(px[0]+px[1]+px[2])/3/235); }catch(e){}
   const c=v=>Math.round(Math.min(255,v*k));
@@ -938,14 +972,15 @@ function prodScene(ctx,W,H,kind,drawn){
   if(!cv) return drawn(ctx,W,H);
   const N=cv.width, M=PROD.meta[kind], room=/^(living|gallery)_/.test(kind);
   // rooms: keep the frame in the middle of any size, and let Art size above 100% move in closer
-  let z=room?Math.max(1,1+(state.artSize-1)*2.4):1;
+  let z=room?Math.max(1,1+(state.artSize-1)*6):1;
   if(room){ const [WW,WH]=roomWindow(kind), ppm=M.box[2]/(WW+0.01), s0=Math.max(W/N,H/N); // never zoom past the frame's edges
-    z=Math.max(1,Math.min(z,0.86*W/((WW+0.19)*ppm*s0),0.86*H/((WH+0.19)*ppm*s0))); }
+    z=Math.max(1,Math.min(z,0.94*W/((WW+0.13)*ppm*s0),0.94*H/((WH+0.13)*ppm*s0))); }
   const s=Math.max(W/N,H/N)*z;
   let ox=(W-N*s)/2, oy=(H-N*s)/2;
   if(room){ const [bx,by,bw,bh]=M.box, fx=bx+bw/2, fy=by+bh/2;
     ox=Math.min(0,Math.max(W-N*s,W/2-fx*s)); oy=Math.min(0,Math.max(H-N*s,H/2-fy*s)); }
   ctx.drawImage(cv,ox,oy,N*s,N*s);
+  if(room) roomSharp(ctx,kind,col,ox,oy,s);
   if(kind.startsWith('gallery')) galleryLabel(ctx,W,H,cv,kind,ox,oy,s);
   signature(ctx,W,H,sigOn(kind==='mug'?[150,140,130]:kind.startsWith('living')?[120,100,80]:[170,166,160]));
 }
