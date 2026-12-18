@@ -307,7 +307,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts, newest first. Tap a tile to move or remove it.</p>
   </section>
-  <section><p class="hint foot">Everything stays on this device. Version 51</p></section>
+  <section><p class="hint foot">Everything stays on this device. Version 52</p></section>
 </div>
 </main>
 
@@ -939,6 +939,21 @@ function prodCompose(kind,col){
   g.putImageData(out,bx,by);
   PROD.cache[slot]={key,cv,K,Wt,P,bw,bh}; return cv;
 }
+// rooms: a sharper close-up render of the frame and wall, faded in at its edges, drawn over the enlarged room
+function roomHi(ctx,kind,col,ox,oy,s){
+  const M=PROD.meta[kind]; if(!M.hi) return; const im=prodImg(`${kind}_${col}_hi.jpg`); if(!im||s<=1.02) return;
+  const key=kind+'_'+col; PROD.hiFeather=PROD.hiFeather||{};
+  let f=PROD.hiFeather[key];
+  if(!f){ const w=im.naturalWidth, h=im.naturalHeight, c=document.createElement('canvas'); c.width=w; c.height=h; const g=c.getContext('2d'); g.drawImage(im,0,0);
+    const e=Math.round(Math.min(w,h)*0.14); g.globalCompositeOperation='destination-in';
+    const lin=(x0,y0,x1,y1)=>{ const gr=g.createLinearGradient(x0,y0,x1,y1); gr.addColorStop(0,'rgba(0,0,0,0)'); gr.addColorStop(1,'#000'); return gr; };
+    g.fillStyle=lin(0,0,e,0); g.fillRect(0,0,e,h); g.fillStyle=lin(w,0,w-e,0); g.fillRect(w-e,0,e,h);
+    g.fillStyle=lin(0,0,0,e); g.fillRect(0,0,w,e); g.fillStyle=lin(0,h,0,h-e); g.fillRect(0,h-e,w,e);
+    f=PROD.hiFeather[key]=c; }
+  const [hx,hy,hw,hh]=M.hi, [bx,by,bw,bh]=M.box;
+  ctx.save(); ctx.beginPath(); ctx.rect(ox+hx*s,oy+hy*s,hw*s,hh*s); ctx.rect(ox+(bx+bw)*s,oy+by*s,-bw*s,bh*s); ctx.clip('evenodd');   // leave the print itself to roomSharp
+  ctx.drawImage(f,ox+hx*s,oy+hy*s,hw*s,hh*s); ctx.restore();
+}
 // rooms zoomed in: redraw the print at output resolution so the art stays sharp instead of an upscaled render
 function roomSharp(ctx,kind,col,ox,oy,s){
   const T=ctx.getTransform(); ox=T.a*ox+T.e; oy=T.d*oy+T.f; s*=T.a;   // work in canvas pixels, not the scaled drawing units
@@ -1013,7 +1028,7 @@ function prodScene(ctx,W,H,kind,drawn){
   if(room){ const [bx,by,bw,bh]=M.box, fx=bx+bw/2, fy=by+bh/2;
     ox=Math.min(0,Math.max(W-N*s,W/2-fx*s)); oy=Math.min(0,Math.max(H-N*s,H/2-fy*s)); }
   ctx.drawImage(cv,ox,oy,N*s,N*s);
-  if(room) roomSharp(ctx,kind,col,ox,oy,s);
+  if(room){ roomHi(ctx,kind,col,ox,oy,s); roomSharp(ctx,kind,col,ox,oy,s); }
   if(kind.startsWith('gallery')) galleryLabel(ctx,W,H,cv,kind,ox,oy,s);
   signature(ctx,W,H,sigOn(kind==='mug'?[150,140,130]:kind.startsWith('living')?[120,100,80]:[170,166,160]));
 }
@@ -1542,7 +1557,9 @@ function refresh(){
     $('dragHint').textContent = state.scene==='custom' ? 'Drag the pink corners onto the spot in your photo where the art should go.' : 'Drag the picture to choose which part fills the screen.';
     $('dragHint').hidden = !(ART && canDrag); $('preview').style.touchAction = canDrag?'none':'auto';
     if(!ART) return;
-    PREVIEW=true; render($('preview'),state.scene,state.format,1100); PREVIEW=false;
+    const pw=document.querySelector('.preview-wrap'), F=FORMATS[state.format], dpr=Math.min(2,devicePixelRatio||1);
+    const fit=pw?Math.min(pw.clientWidth/F.w,(pw.clientHeight||pw.clientWidth)/F.h)*Math.max(F.w,F.h)*dpr:0;   // match the screen's real pixels, so a big PC preview isn't blown up
+    PREVIEW=true; render($('preview'),state.scene,state.format,Math.round(Math.min(2200,Math.max(1100,fit)))); PREVIEW=false;
     render($('c1'),'clean',state.format,360);
     render($('c2'),'detail',state.format,360);
     render($('c3'),state.scene==='clean'?'frame':state.scene,state.format,360);
@@ -2132,6 +2149,7 @@ function placeForWidth(){ const pc=matchMedia('(min-width:900px)').matches, tabs
 addEventListener('dragover',e=>{ if([...(e.dataTransfer&&e.dataTransfer.types||[])].includes('Files')){ e.preventDefault(); document.body.classList.add('dragging'); } });
 addEventListener('dragleave',e=>{ if(!e.relatedTarget) document.body.classList.remove('dragging'); });
 addEventListener('drop',e=>{ document.body.classList.remove('dragging'); const f=[...(e.dataTransfer&&e.dataTransfer.files||[])].find(f=>/^image\//.test(f.type)); if(!f) return; e.preventDefault(); $('file').onchange({target:{files:[f],value:''}}); });
+let rzT=0; addEventListener('resize',()=>{ clearTimeout(rzT); rzT=setTimeout(()=>{ if(ART) refresh(); },250); });
 placeForWidth(); matchMedia('(min-width:900px)').addEventListener('change',placeForWidth);
 addEventListener('scroll',()=>{ const c=document.body.classList; if(scrollY>120) c.add('scrolled'); else if(scrollY<4) c.remove('scrolled'); },{passive:true}); // gap avoids flicker as the preview shrinks
 function onArtLoaded(){

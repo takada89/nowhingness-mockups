@@ -166,7 +166,9 @@ if not ONLYWRAP:
         if i==0 and not os.environ.get('CROPONLY'): border(False)
         else: BB=BBOX; BBOX=FBOX; border(True); BBOX=BB
         go(f'{OUT}_{fr}_pw.png')
+        if os.environ.get('NOPB'): continue
         alb.outputs[0].default_value=(0,0,0,1); border(True); go(f'{OUT}_{fr}_pb.png'); border(False)
+if os.environ.get('NOWRAP'): sys.exit(0)
 # wrap pass: the art plane's UV as emission, everything else black, glass hidden
 glass.hide_render=True
 blk=bpy.data.materials.new('blk'); blk.use_nodes=True; bn=blk.node_tree.nodes; bn.remove(bn['Principled BSDF']); e=bn.new('ShaderNodeEmission'); e.inputs[0].default_value=(0,0,0,1); blk.node_tree.links.new(e.outputs[0],bn['Material Output'].inputs[0])
