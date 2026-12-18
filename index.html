@@ -62,6 +62,12 @@ input[type=range]{width:55%;accent-color:#e8e8ee}
 .hint{color:var(--muted);font-size:12.5px;margin:6px 0 10px}
 .pc-only{display:none}
 @media (min-width:900px){ .pc-only{display:inline} }
+.sizebar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.sizebar h2{margin:0}
+.sizebar .chips{margin:0;padding:0;flex:1}
+.sizebar .chip{padding:7px 12px;font-size:13.5px}
+.row.grouphead{border-bottom:0;padding:14px 0 0}
+.row.grouphead label{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:600}
 .hint.foot{font-size:11.5px;opacity:.7;margin:18px 0 6px}
 small.sub{color:var(--muted);font-size:12px;margin-left:4px}
 .cats{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 10px;padding:0 16px}
@@ -186,6 +192,9 @@ section[data-tab].on{display:block}
   <nav class="tabs" role="tablist" id="tabs"><button data-t="scene">Scene</button><button data-t="brand">Brand</button><button data-t="caption">Caption</button><button data-t="batch">Batch</button><button data-t="feed">Feed</button></nav>
 </div>
 <div class="controls">
+  <section data-tab="scene" class="sizesec">
+    <div class="sizebar"><h2>Size</h2><div class="chips" id="formatChips"></div></div>
+  </section>
   <section data-tab="scene">
     <h2>Scene</h2>
     <div class="cats" id="sceneCats"></div>
@@ -193,12 +202,7 @@ section[data-tab].on{display:block}
     <div class="btnrow" id="tplRow" hidden><button class="chip" id="openTemplates">📷 Make a scene from a photo of a real phone or wall</button></div>
   </section>
   <section data-tab="scene">
-    <h2>Size</h2>
-    <div class="chips" id="formatChips"></div>
-    <div class="row" style="margin-top:10px;border:0"><label>Quality <small class="sub" id="qualityHint"></small></label><div class="chips" id="qualityChips"></div></div>
-  </section>
-  <section data-tab="scene">
-    <h2>Look</h2>
+    <h2 id="adjustHead">Adjust</h2>
     <div class="panel">
       <div class="row"><label>Art size</label><input type="range" id="artSize" min="0.7" max="1.25" step="0.01"></div>
       <div class="row" data-for="poster,desk,laptop"><label>Wall / desk</label><div class="chips" id="wallChips"></div></div>
@@ -207,17 +211,19 @@ section[data-tab].on{display:block}
       <div class="row" data-for="frame,gallery,dark,custom"><label>Frame</label><div class="chips" id="frameChips"></div></div>
       <div class="row" data-for="clean"><label>Border colour</label><div class="chips" id="borderChips"></div></div>
       <div class="row" data-for="shirt,mug,tote,case"><label>Product colour</label><div class="chips" id="garmentChips"></div></div>
-      <div class="row" data-for="ff"><label>Photo scene</label><div class="chips"><button class="chip" id="ffEdit">Edit corners &amp; hands</button><button class="chip" id="ffDelete">Delete</button></div></div>
+      <div class="row" data-for="ff"><label>This photo scene</label><div class="chips"><button class="chip" id="ffEdit">Edit corners &amp; hands</button><button class="chip" id="ffDelete">Delete</button></div></div>
       <div class="row" data-for="phone,galaxy,tablet,laptop,monitor,ff"><label>Fill the screen <small class="sub">crops art</small></label><label class="switch"><input type="checkbox" id="fill"><span></span></label></div>
-      <div class="row" data-for="phone,galaxy,ff"><label>Phone screen</label><div class="chips" id="screenUIChips"></div></div>
+      <div class="row" data-for="phone,galaxy,tablet"><label>Tilt device</label><label class="switch"><input type="checkbox" id="tilt"><span></span></label></div>
+      <div class="row grouphead" data-for="phone,galaxy,ff"><label>On the screen</label></div>
+      <div class="row" data-for="phone,galaxy,ff"><label>Show</label><div class="chips" id="screenUIChips"></div></div>
       <div class="row" data-for="phone,galaxy,ff" id="uiInkRow"><label>Icons &amp; text</label><div class="chips" id="uiInkChips"></div></div>
       <div class="row" data-for="phone,galaxy,ff" id="uiIconsRow"><label>App icons</label><div class="chips" id="uiIconsChips"></div></div>
-      <div class="row" data-for="phone,galaxy,tablet"><label>Tilt device</label><label class="switch"><input type="checkbox" id="tilt"><span></span></label></div>
       <div class="row" data-for="gallery"><label>Title on label</label><input type="text" id="title" placeholder="Untitled" maxlength="40"></div>
+      <div class="row"><label>Save quality <small class="sub" id="qualityHint"></small></label><div class="chips" id="qualityChips"></div></div>
     </div>
   </section>
   <section class="looks" data-tab="scene">
-    <div class="looks-head"><h2>My looks</h2><button class="ghost small" id="looksEdit" hidden>Edit</button></div>
+    <div class="looks-head"><h2>Saved looks</h2><button class="ghost small" id="looksEdit" hidden>Edit</button></div>
     <div class="chips" id="looksChips"></div>
     <div id="looksManage" hidden></div>
     <p class="hint" id="looksHint" hidden></p>
@@ -307,7 +313,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts, newest first. Tap a tile to move or remove it.</p>
   </section>
-  <section><p class="hint foot">Everything stays on this device. Version 52</p></section>
+  <section><p class="hint foot">Everything stays on this device. Version 53</p></section>
 </div>
 </main>
 
@@ -1545,6 +1551,7 @@ function sceneThumbs(force){
   setTimeout(step,250);
 }
 function refresh(){
+  try{ const sel=document.querySelector(`#sceneChips .chip[data-val="${CSS.escape(String(state.scene))}"] span`); $('adjustHead').textContent='Adjust'+(sel?': '+sel.textContent.replace(/^📷\s*/,''):''); }catch(e){}
   document.body.classList.toggle('noart',!ART);
   try{ qualityHint(); }catch(e){}
   try{ sceneThumbs(); }catch(e){}
@@ -1586,16 +1593,16 @@ function drawFocus(){
 }
 
 /* ---------- UI ---------- */
-const SCENE_CATS=[['all','All'],['wall','Wall art'],['devices','Devices'],['products','Products'],['mine','My photos']];
+const SCENE_CATS=[['wall','Wall art'],['devices','Devices'],['products','Products'],['mine','My photos']];
 function sceneCat(v){ v=String(v); if(v==='custom'||v.startsWith('ff:')) return 'mine';
   if(/^(phone|galaxy|tablet|laptop|monitor)$/.test(v)) return 'devices'; if(/^(shirt|mug|tote|case)$/.test(v)) return 'products'; return 'wall'; }
 function applySceneCat(){
   const el=$('sceneChips'), bar=$('sceneCats'); if(!el||!bar) return;
-  if(!SCENE_CATS.some(c=>c[0]===state.sceneCat)) state.sceneCat='all';
+  if(!SCENE_CATS.some(c=>c[0]===state.sceneCat)) state.sceneCat=sceneCat(state.scene);
   bar.innerHTML=''; for(const [k,l] of SCENE_CATS){ const b=document.createElement('button'); b.textContent=l; b.setAttribute('aria-pressed',state.sceneCat===k);
     b.onclick=()=>{ state.sceneCat=k; persist(); applySceneCat(); sceneThumbs(true); }; bar.appendChild(b); }
-  el.querySelectorAll('.chip').forEach(t=>{ t.hidden=state.sceneCat!=='all'&&sceneCat(t.dataset.val)!==state.sceneCat; });
-  $('tplRow').hidden=!(state.sceneCat==='mine'||state.sceneCat==='all');
+  el.querySelectorAll('.chip').forEach(t=>{ t.hidden=sceneCat(t.dataset.val)!==state.sceneCat; });
+  $('tplRow').hidden=state.sceneCat!=='mine';
 }
 function chips(el,items,key){
   el.innerHTML='';
