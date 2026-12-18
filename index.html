@@ -14,7 +14,7 @@
 <style>
 :root{
   --bg:#111114; --panel:#1b1b20; --chip:#26262d; --chip-on:#f2f2f2; --text:#ececf0;
-  --muted:#9a9aa6; --accent:#ff3d7f; --accent2:#2de1ff; --line:#2e2e36;
+  --muted:#8c8c98; --accent:#ff3d7f; --accent2:#2de1ff; --line:#2e2e36;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text);
@@ -46,12 +46,13 @@ h2{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--mute
 body.noart .controls,body.noart #tabs,body.noart #dragHint{display:none}
 .panel{background:var(--panel);border-radius:14px;padding:4px 14px}
 input[type=text]{background:var(--chip);border:0;border-radius:10px;color:var(--text);font:inherit;padding:9px 12px;width:60%}
-input[type=range]{width:55%;accent-color:var(--accent)}
+input[type=range]{width:55%;accent-color:#e8e8ee}
 .switch{position:relative;width:46px;height:28px;flex:0 0 auto}
 .switch input{opacity:0;width:0;height:0}
 .switch span{position:absolute;inset:0;background:var(--chip);border-radius:999px;transition:.2s}
 .switch span:before{content:"";position:absolute;width:22px;height:22px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
-.switch input:checked+span{background:var(--accent)}
+.switch input:checked+span{background:#e8e8ee}
+.switch input:checked+span:before{background:#111}
 .switch input:checked+span:before{transform:translateX(18px)}
 .carousel-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
 .carousel-grid canvas{width:100%;height:auto;border-radius:8px;background:#000;display:block}
@@ -59,6 +60,20 @@ input[type=range]{width:55%;accent-color:var(--accent)}
 .focus-box{position:relative;margin:10px 0 6px;display:flex;justify-content:center}
 #focusCanvas{max-width:100%;max-height:200px;border-radius:8px;touch-action:none;cursor:crosshair}
 .hint{color:var(--muted);font-size:12.5px;margin:6px 0 10px}
+.hint.foot{font-size:11.5px;opacity:.7;margin:18px 0 6px}
+small.sub{color:var(--muted);font-size:12px;margin-left:4px}
+.cats{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 10px;padding:0 16px}
+.cats::-webkit-scrollbar{display:none}
+.cats button{flex:0 0 auto;border:0;background:none;color:var(--muted);font:inherit;font-size:13.5px;font-weight:600;padding:6px 10px;border-radius:8px}
+.cats button[aria-pressed="true"]{color:var(--text);background:var(--chip)}
+#titleSug .chip{font-size:13px;padding:7px 12px}
+#sceneChips.grid .chip[hidden]{display:none!important}
+details.more{margin-top:10px;border-top:1px solid var(--line);padding-top:4px}
+details.more>summary{cursor:pointer;color:var(--muted);font-size:13.5px;font-weight:600;padding:8px 0;list-style:none}
+details.more>summary::-webkit-details-marker{display:none}
+details.more>summary:after{content:" ▾";opacity:.7}
+details.more[open]>summary:after{content:" ▴"}
+section.looks{padding-top:22px}
 .bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));
   background:linear-gradient(transparent,rgba(17,17,20,.92) 30%);z-index:5}
 .btn{flex:1;border:0;border-radius:14px;padding:15px 10px;font:inherit;font-weight:700;font-size:15px}
@@ -90,7 +105,6 @@ textarea{width:100%;min-height:170px;background:var(--chip);border:0;border-radi
 .tabs{display:flex;gap:6px;margin:8px 0 2px;background:var(--panel);border-radius:14px;padding:4px}
 .tabs button{flex:1;border:0;background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:600;padding:11px 4px;border-radius:10px}
 .tabs button[aria-selected="true"]{background:var(--chip-on);color:#111}
-.looks{margin-top:4px}
 .looks-head{display:flex;align-items:center;justify-content:space-between}
 .looks-head h2{margin-bottom:6px}
 .ghost.small{padding:6px 12px;font-size:13px}
@@ -123,7 +137,7 @@ section[data-tab].on{display:block}
   body.scrolled .stage:not(.big) #dragHint{display:none}
   .preview-wrap{min-height:140px}
 }
-@media (min-width:900px){ .expand{display:none} }
+@media (min-width:900px){ .expand{display:none} #sceneChips.grid{grid-template-columns:repeat(4,minmax(0,1fr))} }
 @media (min-width:900px){
   main{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:8px;max-width:1300px;margin:0 auto}
   .controls,.stage{min-width:0}
@@ -154,23 +168,16 @@ section[data-tab].on{display:block}
   <nav class="tabs" role="tablist" id="tabs"><button data-t="scene">Scene</button><button data-t="brand">Brand</button><button data-t="caption">Caption</button><button data-t="batch">Batch</button><button data-t="feed">Feed</button></nav>
 </div>
 <div class="controls">
-  <section class="looks">
-    <div class="looks-head"><h2>My looks</h2><button class="ghost small" id="looksEdit" hidden>Edit</button></div>
-    <div class="chips" id="looksChips"></div>
-    <div id="looksManage" hidden></div>
-    <p class="hint" id="looksHint">Save these settings as a look to reuse with one tap. Your art and caption stay as they are.</p>
-  </section>
   <section data-tab="scene">
     <h2>Scene</h2>
+    <div class="cats" id="sceneCats"></div>
     <div class="chips" id="sceneChips"></div>
-    <div class="btnrow"><button class="chip" id="openTemplates">📷 Make a scene from your own photo</button></div>
-    <p class="hint" style="margin-top:6px">Use a photo of a real phone, laptop or wall. Saved ones show up here as 📷 scenes.</p>
+    <div class="btnrow" id="tplRow" hidden><button class="chip" id="openTemplates">📷 Make a scene from a photo of a real phone or wall</button></div>
   </section>
   <section data-tab="scene">
     <h2>Size</h2>
     <div class="chips" id="formatChips"></div>
-    <div class="row" style="margin-top:10px"><label>Save quality</label><div class="chips" id="qualityChips"></div></div>
-    <p class="hint" id="qualityHint"></p>
+    <div class="row" style="margin-top:10px;border:0"><label>Quality <small class="sub" id="qualityHint"></small></label><div class="chips" id="qualityChips"></div></div>
   </section>
   <section data-tab="scene">
     <h2>Look</h2>
@@ -183,13 +190,19 @@ section[data-tab].on{display:block}
       <div class="row" data-for="clean"><label>Border colour</label><div class="chips" id="borderChips"></div></div>
       <div class="row" data-for="shirt,mug,tote,case"><label>Product colour</label><div class="chips" id="garmentChips"></div></div>
       <div class="row" data-for="ff"><label>Photo scene</label><div class="chips"><button class="chip" id="ffEdit">Edit corners &amp; hands</button><button class="chip" id="ffDelete">Delete</button></div></div>
-      <div class="row" data-for="phone,galaxy,tablet,laptop,monitor,ff"><label>Fill the screen (crops art)</label><label class="switch"><input type="checkbox" id="fill"><span></span></label></div>
+      <div class="row" data-for="phone,galaxy,tablet,laptop,monitor,ff"><label>Fill the screen <small class="sub">crops art</small></label><label class="switch"><input type="checkbox" id="fill"><span></span></label></div>
       <div class="row" data-for="phone,galaxy,ff"><label>Phone screen</label><div class="chips" id="screenUIChips"></div></div>
       <div class="row" data-for="phone,galaxy,ff" id="uiInkRow"><label>Icons &amp; text</label><div class="chips" id="uiInkChips"></div></div>
       <div class="row" data-for="phone,galaxy,ff" id="uiIconsRow"><label>App icons</label><div class="chips" id="uiIconsChips"></div></div>
       <div class="row" data-for="phone,galaxy,tablet"><label>Tilt device</label><label class="switch"><input type="checkbox" id="tilt"><span></span></label></div>
       <div class="row" data-for="gallery"><label>Title on label</label><input type="text" id="title" placeholder="Untitled" maxlength="40"></div>
     </div>
+  </section>
+  <section class="looks" data-tab="scene">
+    <div class="looks-head"><h2>My looks</h2><button class="ghost small" id="looksEdit" hidden>Edit</button></div>
+    <div class="chips" id="looksChips"></div>
+    <div id="looksManage" hidden></div>
+    <p class="hint" id="looksHint" hidden></p>
   </section>
   <section data-tab="brand">
     <h2>Branding</h2>
@@ -203,7 +216,7 @@ section[data-tab].on{display:block}
   <section data-tab="brand">
     <h2>Carousel set</h2>
     <div class="panel" style="padding:12px 14px">
-      <div class="hint">Three slides in the chosen size: the full piece, a close-up detail, and the scene above. Tap the small picture to choose where the close-up is.</div>
+      <div class="hint" style="margin-top:0">Full piece, close-up, scene. Tap the picture to pick the close-up.</div>
       <div class="focus-box"><canvas id="focusCanvas" width="10" height="10"></canvas></div>
       <div class="row"><label>Close-up zoom</label><input type="range" id="zoom" min="1.5" max="5" step="0.1"></div>
       <div class="carousel-grid">
@@ -216,11 +229,11 @@ section[data-tab].on{display:block}
   <section data-tab="brand">
     <h2>Reel (short video)</h2>
     <div class="panel" style="padding:12px 14px">
-      <div class="hint" style="margin-top:0">A 9:16 video for Reels and Stories, made from your current scene. It plays once while it records, so keep the app open.</div>
+      <div class="hint" style="margin-top:0">9:16 video of the current scene. Keep the app open while it records.</div>
       <div class="row"><label>Motion</label><div class="chips" id="reelMotionChips"></div></div>
       <div class="row"><label>Length</label><div class="chips" id="reelLenChips"></div></div>
       <canvas id="reelPrev" width="10" height="10" style="display:block;width:38%;margin:8px auto 0;border-radius:8px;background:#000"></canvas>
-      <button class="btn primary" id="reelBtn" style="width:100%;margin-top:10px">🎬 Make Reel</button>
+      <button class="btn secondary" id="reelBtn" style="width:100%;margin-top:10px">Make Reel</button>
     </div>
   </section>
   <section data-tab="caption">
@@ -236,13 +249,6 @@ section[data-tab].on{display:block}
           <div class="btnrow"><button class="chip" id="aiKeySave" aria-pressed="true">Save key and get titles</button><button class="chip" id="aiKeyForget">Forget key</button></div>
         </div></div>
       <div class="hint" id="lookLine" style="margin-top:10px">Pick your art and I'll suggest titles and hashtags from its colours and texture.</div>
-      <div class="row"><label>Subject</label><div class="chips" id="subjectChips"></div></div>
-      <div class="row"><label>Style</label><div class="chips" id="capStyleChips"></div></div>
-      <div class="row"><label>Made with</label><div class="chips" id="capAppChips"></div></div>
-      <div class="row"><label>Mood (optional)</label><input type="text" id="capMood" placeholder="e.g. late night signal noise" maxlength="80"></div>
-      <div class="row"><label>Ask people to</label><div class="chips" id="capCtaChips"></div></div>
-      <div class="row" id="aboutRow" style="display:none"><label>Explanation</label><div class="chips" id="capAboutChips"></div></div>
-      <div class="row" id="tagPlaceRow"><label>Hashtags in</label><div class="chips" id="capTagPlaceChips"></div></div>
       <textarea id="capOut" aria-label="Caption"></textarea>
       <div class="btnrow">
         <button class="chip" id="capNew">New version</button>
@@ -250,7 +256,16 @@ section[data-tab].on{display:block}
         <button class="chip" id="capCopyTags">Copy hashtags</button>
       </div>
       <div class="hint" id="capCount"></div>
-      <details><summary class="hint" style="display:inline">Simple weekly posting plan</summary>
+      <details class="more"><summary>Caption options</summary>
+      <div class="row"><label>Subject</label><div class="chips" id="subjectChips"></div></div>
+      <div class="row"><label>Style</label><div class="chips" id="capStyleChips"></div></div>
+      <div class="row"><label>Made with</label><div class="chips" id="capAppChips"></div></div>
+      <div class="row"><label>Mood (optional)</label><input type="text" id="capMood" placeholder="e.g. late night signal noise" maxlength="80"></div>
+      <div class="row"><label>Ask people to</label><div class="chips" id="capCtaChips"></div></div>
+      <div class="row" id="aboutRow" style="display:none"><label>Explanation</label><div class="chips" id="capAboutChips"></div></div>
+      <div class="row" id="tagPlaceRow"><label>Hashtags in</label><div class="chips" id="capTagPlaceChips"></div></div>
+      </details>
+      <details class="more"><summary>Weekly posting plan</summary>
         <ul class="plan" id="capPlan"></ul>
       </details>
     </div>
@@ -258,23 +273,23 @@ section[data-tab].on{display:block}
   <section data-tab="batch">
     <h2>Batch: several pieces at once</h2>
     <div class="panel" style="padding:12px 14px">
-      <div class="hint" style="margin-top:0">Pick several pieces. Each gets its carousel, a title and a caption, with your current settings.</div>
+      <div class="hint" style="margin-top:0">Each piece gets its slides, a title and a caption, using your current settings.</div>
       <div class="row"><label>Include</label><div class="chips" id="batchModeChips"></div></div>
-      <button class="btn primary" id="batchBtn" style="width:100%;margin-top:8px">Pick pieces for batch</button>
+      <button class="btn secondary" id="batchBtn" style="width:100%;margin-top:8px">Pick pieces for batch</button>
     </div>
   </section>
   <section data-tab="feed">
     <h2>Feed preview</h2>
-    <p class="hint" style="margin-top:0">Your profile grid with this post on top. Instagram crops grid tiles to 3:4.</p>
+    <p class="hint" style="margin-top:0">Your grid with this post on top (tiles crop to 3:4).</p>
     <div class="row"><label>Next post shows</label><div class="chips" id="feedCoverChips"></div></div>
     <div class="feed-grid" id="feedGrid"></div>
     <div class="btnrow">
       <button class="chip" id="feedAdd">＋ Add my recent posts</button>
       <button class="chip" id="feedPosted" disabled>✓ I posted this one</button>
     </div>
-    <p class="hint">Add your last posts (screenshots or the images themselves, newest first). Tap a tile to move or remove it. Kept only on this phone.</p>
+    <p class="hint">Add your last posts, newest first. Tap a tile to move or remove it.</p>
   </section>
-  <section><p class="hint">Everything stays on your phone. Nothing is uploaded. <span style="opacity:.6">Version 49</span></p></section>
+  <section><p class="hint foot">Everything stays on your phone. Version 50</p></section>
 </div>
 </main>
 
@@ -1488,7 +1503,7 @@ function sceneThumbs(force){
   const F=FORMATS[state.format]; el.style.setProperty('--ar',F.w+'/'+F.h);
   const key=(ART?ART.name+ART.w+'x'+ART.h:'none')+'|'+state.format+'|'+state.artSize+'|'+state.wall+'|'+state.frame+'|'+state.garment+'|'+SCENES.length+'|'+state.sig+state.sigStyle;
   if(!force && key===thumbKey) return; thumbKey=key;
-  const job=++thumbJob, tiles=[...el.querySelectorAll('.chip')];
+  const job=++thumbJob, tiles=[...el.querySelectorAll('.chip')].sort((a,b)=>a.hidden-b.hidden);
   if(!ART){ tiles.forEach(t=>{ const c=t.querySelector('canvas'); if(c){ c.width=4; c.height=5; } }); return; }
   let i=0;
   const step=()=>{ if(job!==thumbJob) return; const t=tiles[i++]; if(!t) return;
@@ -1536,6 +1551,17 @@ function drawFocus(){
 }
 
 /* ---------- UI ---------- */
+const SCENE_CATS=[['all','All'],['wall','Wall art'],['devices','Devices'],['products','Products'],['mine','My photos']];
+function sceneCat(v){ v=String(v); if(v==='custom'||v.startsWith('ff:')) return 'mine';
+  if(/^(phone|galaxy|tablet|laptop|monitor)$/.test(v)) return 'devices'; if(/^(shirt|mug|tote|case)$/.test(v)) return 'products'; return 'wall'; }
+function applySceneCat(){
+  const el=$('sceneChips'), bar=$('sceneCats'); if(!el||!bar) return;
+  if(!SCENE_CATS.some(c=>c[0]===state.sceneCat)) state.sceneCat='all';
+  bar.innerHTML=''; for(const [k,l] of SCENE_CATS){ const b=document.createElement('button'); b.textContent=l; b.setAttribute('aria-pressed',state.sceneCat===k);
+    b.onclick=()=>{ state.sceneCat=k; persist(); applySceneCat(); sceneThumbs(true); }; bar.appendChild(b); }
+  el.querySelectorAll('.chip').forEach(t=>{ t.hidden=state.sceneCat!=='all'&&sceneCat(t.dataset.val)!==state.sceneCat; });
+  $('tplRow').hidden=!(state.sceneCat==='mine'||state.sceneCat==='all');
+}
 function chips(el,items,key){
   el.innerHTML='';
   const grid=el.id==='sceneChips'; el.classList.toggle('grid',grid);
@@ -1548,7 +1574,7 @@ function chips(el,items,key){
     b.onclick=()=>{ state[key]=val; el.querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed',c.dataset.val===val)); persist(); refresh(); };
     el.appendChild(b);
   }
-  if(grid){ thumbKey=''; setTimeout(()=>sceneThumbs(true),0); }
+  if(grid){ applySceneCat(); thumbKey=''; setTimeout(()=>sceneThumbs(true),0); }
 }
 chips($('sceneChips'),SCENES,'scene');
 function showTab(t){ document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));
@@ -1571,7 +1597,7 @@ loadPhotoTemplates();
 chips($('formatChips'),Object.entries(FORMATS).map(([k,v])=>[k,v.label]),'format');
 chips($('qualityChips'),[['hi','High (2×)'],['std','Standard']],'quality');
 function qualityHint(){ const F=FORMATS[state.format], k=state.quality==='std'?1:2;
-  $('qualityHint').textContent=`Saves at ${F.w*k} × ${F.h*k} px`+(k>1?'. Sharper on Instagram.':'. Smaller files.'); }
+  $('qualityHint').textContent=`${F.w*k} × ${F.h*k}`; }
 qualityHint();
 chips($('wallChips'),[['auto','Auto'],['light','Light'],['warm','Warm'],['dark','Dark']],'wall');
 chips($('frameChips'),[['black','Black'],['white','White'],['oak','Oak'],['none','None']],'frame');
@@ -2071,7 +2097,7 @@ function showTitleIdeas(){
   const box=$('titleSug'); box.innerHTML='';
   if(LOOK.ai) for(const o of LOOK.ai.titles){ const b=document.createElement('button'); b.className='chip'; b.textContent='✦ '+o.title; b.style.border='1px solid var(--accent2)';
     b.onclick=()=>{ state.title=o.title; TITLE_SPACE={title:o.title,space:null,line:o.line}; $('capTitle').value=o.title; $('title').value=o.title; persist(); buildCaption(); refresh(); }; box.appendChild(b); }
-  for(const o of titleIdeas(LOOK,rng(titleSeed))){ const t=o.t, b=document.createElement('button'); b.className='chip'; b.textContent=t;
+  for(const o of titleIdeas(LOOK,rng(titleSeed)).slice(0,LOOK.ai?2:4)){ const t=o.t, b=document.createElement('button'); b.className='chip'; b.textContent=t;
     b.onclick=()=>{ state.title=t; TITLE_SPACE={title:t,space:o.space}; $('capTitle').value=t; $('title').value=t; persist(); buildCaption(); refresh(); }; box.appendChild(b); }
   $('titleSugWrap').hidden=false;
 }
@@ -2180,7 +2206,7 @@ function buildCaption(){
   $('aboutRow').style.display = ig&&LOOK&&LOOK.ai&&LOOK.ai.about ? '' : 'none';
   $('capOut').value=text;
   $('tagPlaceRow').style.display = ig?'':'none';
-  $('capCount').textContent = ig ? `${tags.length} hashtags. Instagram now allows 5 per post, so these are specific ones, shuffled each time` +
+  $('capCount').textContent = ig ? `${tags.length} hashtags (Instagram's limit), shuffled each time` +
      (state.capTagPlace==='comment'?'. Paste the hashtags as your first comment.':'') : `${text.length}/280 characters`;
 }
 function copyText(t,msg){
@@ -2238,7 +2264,6 @@ function renderLooks(){
   };
   el.appendChild(add);
   $('looksEdit').hidden=!looks.length; $('looksEdit').textContent=looksEditing?'Done':'Edit';
-  $('looksHint').hidden=looks.length>0;
   const m=$('looksManage'); m.hidden=!(looksEditing&&looks.length); m.innerHTML='';
   if(looksEditing) looks.forEach((l,i)=>{
     const r=document.createElement('div'); r.className='look-row';
