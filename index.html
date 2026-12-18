@@ -41,6 +41,9 @@ h2{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--mute
 .row label{color:var(--text)}
 .row .chips{margin:0;padding:0;justify-content:flex-end;flex-wrap:wrap}
 .row.stack{flex-direction:column;align-items:stretch;gap:8px}
+/* one rule everywhere: a choice of buttons always sits under its label, left-aligned; switches, sliders and text boxes stay on the label's line */
+.row:has(> .chips){flex-direction:column;align-items:stretch;gap:8px}
+.row:has(> .chips) > .chips{justify-content:flex-start}
 .row.stack .chips{justify-content:flex-start}
 #formatChips{flex-wrap:wrap;overflow-x:visible}
 body.noart .controls,body.noart #tabs,body.noart #dragHint{display:none}
@@ -313,7 +316,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts, newest first. Tap a tile to move or remove it.</p>
   </section>
-  <section><p class="hint foot">Everything stays on this device. Version 53</p></section>
+  <section><p class="hint foot">Everything stays on this device. Version 54</p></section>
 </div>
 </main>
 
