@@ -60,6 +60,8 @@ input[type=range]{width:55%;accent-color:#e8e8ee}
 .focus-box{position:relative;margin:10px 0 6px;display:flex;justify-content:center}
 #focusCanvas{max-width:100%;max-height:200px;border-radius:8px;touch-action:none;cursor:crosshair}
 .hint{color:var(--muted);font-size:12.5px;margin:6px 0 10px}
+.pc-only{display:none}
+@media (min-width:900px){ .pc-only{display:inline} }
 .hint.foot{font-size:11.5px;opacity:.7;margin:18px 0 6px}
 small.sub{color:var(--muted);font-size:12px;margin-left:4px}
 .cats{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 10px;padding:0 16px}
@@ -139,13 +141,29 @@ section[data-tab].on{display:block}
 }
 @media (min-width:900px){ .expand{display:none} #sceneChips.grid{grid-template-columns:repeat(4,minmax(0,1fr))} }
 @media (min-width:900px){
-  main{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:8px;max-width:1300px;margin:0 auto}
-  .controls,.stage{min-width:0}
-  .controls .chips{flex-wrap:wrap;overflow-x:visible}
-  .preview-wrap{min-height:60vh}
-  .bar{max-width:1300px;margin:0 auto}
-  #preview{max-height:80vh}
-  .stage{position:sticky;top:8px;align-self:start}
+  /* PC: preview and save buttons on the left, tabs and settings on the right; only the settings scroll */
+  html,body{height:100%}
+  body{padding:0;display:flex;flex-direction:column;overflow:hidden}
+  header{width:100%;max-width:1560px;margin:0 auto;padding:14px 28px 10px}
+  main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.4fr) minmax(400px,1fr);gap:28px;width:100%;max-width:1560px;margin:0 auto;padding:0 28px 20px}
+  .stage{min-width:0;display:flex;flex-direction:column;padding:0;min-height:0}
+  .preview-wrap{flex:1;min-height:0}
+  #preview{max-height:calc(100vh - 160px)}
+  .stage .bar{position:static;background:none;padding:12px 0 0;max-width:none;margin:0}
+  #dragHint{margin:8px 0 0}
+  .controls{min-width:0;min-height:0;overflow-y:auto;background:var(--panel);border-radius:16px;padding:0 4px 16px;scrollbar-width:thin;scrollbar-color:#3a3a44 transparent}
+  .controls>#tabs{position:sticky;top:0;z-index:3;margin:0;border-radius:16px 16px 0 0;padding:8px;background:var(--panel);border-bottom:1px solid var(--line)}
+  .controls section{padding:16px 16px 0}
+  .controls .panel{background:#222228}
+  .controls .chips{flex-wrap:wrap;overflow-x:visible;margin:0;padding:0}
+  .cats{margin:0 0 10px;padding:0}
+  .chip,.tabs button,.cats button,.btn{cursor:pointer}
+  .chip:hover{filter:brightness(1.18)}
+  .tabs button:not([aria-selected="true"]):hover{color:var(--text)}
+  textarea{min-height:200px}
+  body.noart main{grid-template-columns:minmax(0,960px);justify-content:center}
+  body.noart .stage .bar{display:none}
+  body.dragging .preview-wrap{outline:2px dashed var(--text);outline-offset:-6px}
 }
 </style>
 </head>
@@ -160,7 +178,7 @@ section[data-tab].on{display:block}
     <canvas id="preview" width="540" height="675"></canvas>
     <button class="expand" id="expand" aria-label="Bigger preview">⤢</button>
     <div class="empty" id="empty">
-      <div>Pick a piece from your gallery to see it in a scene.</div>
+      <div>Pick a piece to see it in a scene<span class="pc-only">, or drop an image here</span>.</div>
       <button class="btn primary" id="pickBtn" style="flex:0;padding:14px 28px">Pick art</button>
     </div>
   </div>
@@ -289,7 +307,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts, newest first. Tap a tile to move or remove it.</p>
   </section>
-  <section><p class="hint foot">Everything stays on your phone. Version 50</p></section>
+  <section><p class="hint foot">Everything stays on this device. Version 51</p></section>
 </div>
 </main>
 
@@ -2107,6 +2125,14 @@ function applyLook(){
   $('capStyleChips').querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed',c.dataset.val===state.capStyle));
   setLookLine(); showTitleIdeas(); buildCaption();
 }
+function placeForWidth(){ const pc=matchMedia('(min-width:900px)').matches, tabs=$('tabs'), bar=document.querySelector('.bar'), stage=document.querySelector('.stage'), ctl=document.querySelector('.controls');
+  if(pc){ if(tabs.parentNode!==ctl) ctl.prepend(tabs); if(bar.parentNode!==stage) stage.appendChild(bar); }
+  else { if(tabs.parentNode!==stage) stage.appendChild(tabs); if(bar.parentNode===stage) document.body.appendChild(bar); } }
+// PC: drop an image anywhere on the page to use it as the art
+addEventListener('dragover',e=>{ if([...(e.dataTransfer&&e.dataTransfer.types||[])].includes('Files')){ e.preventDefault(); document.body.classList.add('dragging'); } });
+addEventListener('dragleave',e=>{ if(!e.relatedTarget) document.body.classList.remove('dragging'); });
+addEventListener('drop',e=>{ document.body.classList.remove('dragging'); const f=[...(e.dataTransfer&&e.dataTransfer.files||[])].find(f=>/^image\//.test(f.type)); if(!f) return; e.preventDefault(); $('file').onchange({target:{files:[f],value:''}}); });
+placeForWidth(); matchMedia('(min-width:900px)').addEventListener('change',placeForWidth);
 addEventListener('scroll',()=>{ const c=document.body.classList; if(scrollY>120) c.add('scrolled'); else if(scrollY<4) c.remove('scrolled'); },{passive:true}); // gap avoids flicker as the preview shrinks
 function onArtLoaded(){
   const look=inspect(ART.img); LOOK=look; titleSeed=Math.floor(Math.random()*1e6)+1;
