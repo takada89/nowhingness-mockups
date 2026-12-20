@@ -192,7 +192,7 @@ section[data-tab].on{display:block}
     </div>
   </div>
   <p class="hint" id="dragHint" hidden>Drag the picture to choose which part fills the screen.</p>
-  <nav class="tabs" role="tablist" id="tabs"><button data-t="scene">Scene</button><button data-t="brand">Brand</button><button data-t="caption">Caption</button><button data-t="batch">Batch</button><button data-t="feed">Feed</button></nav>
+  <nav class="tabs" role="tablist" id="tabs"><button data-t="scene">Scene</button><button data-t="brand">Signature</button><button data-t="caption">Caption</button><button data-t="batch">Export</button><button data-t="feed">Feed</button></nav>
 </div>
 <div class="controls">
   <section data-tab="scene" class="sizesec">
@@ -232,7 +232,7 @@ section[data-tab].on{display:block}
     <p class="hint" id="looksHint" hidden></p>
   </section>
   <section data-tab="brand">
-    <h2>Branding</h2>
+    <h2>Signature</h2>
     <div class="panel">
       <div class="row"><label>Signature</label><label class="switch"><input type="checkbox" id="sig"><span></span></label></div>
       <div class="row"><label>Name</label><input type="text" id="sigText" maxlength="30"></div>
@@ -240,7 +240,7 @@ section[data-tab].on{display:block}
       <div class="row"><label>Position</label><div class="chips" id="sigPosChips"></div></div>
     </div>
   </section>
-  <section data-tab="brand">
+  <section data-tab="batch">
     <h2>Carousel set</h2>
     <div class="panel" style="padding:12px 14px">
       <div class="hint" style="margin-top:0">Full piece, close-up, scene. Tap the picture to pick the close-up.</div>
@@ -253,7 +253,7 @@ section[data-tab].on{display:block}
       </div>
     </div>
   </section>
-  <section data-tab="brand">
+  <section data-tab="batch">
     <h2>Reel (short video)</h2>
     <div class="panel" style="padding:12px 14px">
       <div class="hint" style="margin-top:0">9:16 video of the current scene. Keep the app open while it records.</div>
@@ -305,6 +305,16 @@ section[data-tab].on{display:block}
       <button class="btn secondary" id="batchBtn" style="width:100%;margin-top:8px">Pick pieces for batch</button>
     </div>
   </section>
+  <section data-tab="batch">
+    <h2>Wallpaper pack</h2>
+    <div class="panel" style="padding:12px 14px">
+      <div class="hint" style="margin-top:0">Turns the pieces you pick into clean wallpapers (no signature) in each size below, all in one zip, ready to upload to Gumroad.</div>
+      <div class="row"><label>Sizes</label><div class="chips" id="wpSizeChips"></div></div>
+      <div class="row"><label>Crop from</label><div class="chips" id="wpCropChips"></div></div>
+      <button class="btn secondary" id="wpBtn" style="width:100%;margin-top:8px">Pick pieces for a wallpaper pack</button>
+      <div class="hint" id="wpNote" style="margin-bottom:0"></div>
+    </div>
+  </section>
   <section data-tab="feed">
     <h2>Feed preview</h2>
     <p class="hint" style="margin-top:0">Your grid with this post on top (tiles crop to 3:4).</p>
@@ -316,7 +326,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts, newest first. Tap a tile to move or remove it.</p>
   </section>
-  <section><p class="hint foot">Everything stays on this device. Version 54</p></section>
+  <section><p class="hint foot">Everything stays on this device. Version 55</p></section>
 </div>
 </main>
 
@@ -339,6 +349,7 @@ section[data-tab].on{display:block}
 <input type="file" id="file" accept="image/*" hidden>
 <input type="file" id="bgFile" accept="image/*" hidden>
 <input type="file" id="batchFile" accept="image/*" multiple hidden>
+<input type="file" id="wpFile" accept="image/*" multiple hidden>
 <input type="file" id="feedFile" accept="image/*" multiple hidden>
 
 <script>
@@ -1626,7 +1637,7 @@ function showTab(t){ document.querySelectorAll('#tabs button').forEach(b=>b.setA
   document.querySelectorAll('section[data-tab]').forEach(x=>x.classList.toggle('on',x.dataset.tab===t));
   document.body.classList.toggle('feed-on',t==='feed');
   document.querySelector('section.looks').hidden = t!=='scene';
-  try{ localStorage.setItem('nw-tab',t); }catch(e){} if(t==='brand') refresh(); if(t==='feed') feedRender(); }
+  try{ localStorage.setItem('nw-tab',t); }catch(e){} if(t==='brand'||t==='batch') refresh(); if(t==='feed') feedRender(); }
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{ showTab(b.dataset.t); window.scrollTo({top:Math.min(window.scrollY,$('tabs').offsetTop),behavior:'smooth'}); });
 let tab0='scene'; try{ tab0=localStorage.getItem('nw-tab')||'scene'; }catch(e){} showTab(['scene','brand','caption','batch','feed'].includes(tab0)?tab0:'scene');
 $('expand').onclick=()=>{ const big=document.querySelector('.stage').classList.toggle('big'); $('expand').textContent=big?'⤡':'⤢'; };
@@ -1651,7 +1662,7 @@ chips($('screenUIChips'),[['none','Wallpaper only'],['lock','Lock screen'],['hom
 chips($('uiIconsChips'),[['vivid','Colourful'],['glass','Glass'],['solid','Solid'],['colour','From art'],['mono','Outline']],'uiIcons');
 chips($('uiInkChips'),[['auto','Auto'],['light','White'],['dark','Black']],'uiInk');
 chips($('garmentChips'),[['auto','Auto'],['white','White'],['black','Black'],['grey','Heather grey'],['navy','Navy'],['sand','Sand'],['sage','Sage'],['colour','From art']],'garment');
-chips($('sigStyleChips'),[['caps','CAPS'],['script','Script'],['mono','mono']],'sigStyle');
+chips($('sigStyleChips'),[['caps','CAPS'],['script','Script'],['mono','Mono']],'sigStyle');
 chips($('sigPosChips'),[['bl','Left'],['bc','Centre'],['br','Right']],'sigPos');
 $('artSize').value=state.artSize; $('artSize').oninput=e=>{state.artSize=+e.target.value;persist();refresh();};
 $('fill').checked=state.fillScreen; $('fill').onchange=e=>{state.fillScreen=e.target.checked;persist();refresh();};
@@ -1760,6 +1771,56 @@ function autoFocus(img){ // the busiest area of the piece makes the best close-u
 }
 chips($('batchModeChips'),[['carousel','Carousel (3)'],['scene','Scene only'],['both','Both']],'batchMode');
 $('batchBtn').onclick=()=>$('batchFile').click();
+/* ---------- Wallpaper pack: clean phone wallpapers in common sizes, zipped ---------- */
+const WP_SIZES=[['a1080','Android 1080×2400',1080,2400],['a1440','Android QHD 1440×3200',1440,3200],['i1179','iPhone 1179×2556',1179,2556],['i1290','iPhone Pro Max 1290×2796',1290,2796],['tab','Tablet 2048×2732',2048,2732],['desk','Desktop 3840×2160',3840,2160]];
+if(!Array.isArray(state.wpSizes)) state.wpSizes=['a1080','a1440','i1179','i1290'];
+if(!state.wpCrop) state.wpCrop='centre';
+function wpSizeChips(){ const el=$('wpSizeChips'); el.innerHTML='';
+  for(const [k,l] of WP_SIZES){ const b=document.createElement('button'); b.className='chip'; b.textContent=l; b.setAttribute('aria-pressed',state.wpSizes.includes(k));
+    b.onclick=()=>{ const on=state.wpSizes.includes(k); if(on&&state.wpSizes.length===1) return toast('Keep at least one size');
+      state.wpSizes=on?state.wpSizes.filter(x=>x!==k):[...state.wpSizes,k]; persist(); wpSizeChips(); }; el.appendChild(b); } }
+wpSizeChips(); chips($('wpCropChips'),[['centre','Centre'],['busy','Busiest part'],['top','Top'],['bottom','Bottom']],'wpCrop');
+const CRC_T=(()=>{ const t=new Uint32Array(256); for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c=c&1?0xEDB88320^(c>>>1):c>>>1; t[n]=c>>>0; } return t; })();
+function crc32(u8){ let c=0xFFFFFFFF; for(let i=0;i<u8.length;i++) c=CRC_T[(c^u8[i])&255]^(c>>>8); return (c^0xFFFFFFFF)>>>0; }
+async function makeZip(files){   // files: [{name, blob}] stored as-is (JPEGs don't shrink further)
+  const enc=new TextEncoder(), parts=[], central=[], d=new Date(); let off=0;
+  const dt=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate(), tm=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1);
+  for(const f of files){ const data=new Uint8Array(await f.blob.arrayBuffer()), name=enc.encode(f.name), crc=crc32(data);
+    const h=new DataView(new ArrayBuffer(30)); h.setUint32(0,0x04034b50,true); h.setUint16(4,20,true); h.setUint16(8,0,true); h.setUint16(10,tm,true); h.setUint16(12,dt,true); h.setUint32(14,crc,true); h.setUint32(18,data.length,true); h.setUint32(22,data.length,true); h.setUint16(26,name.length,true);
+    parts.push(h,name,data);
+    const c=new DataView(new ArrayBuffer(46)); c.setUint32(0,0x02014b50,true); c.setUint16(4,20,true); c.setUint16(6,20,true); c.setUint16(12,tm,true); c.setUint16(14,dt,true); c.setUint32(16,crc,true); c.setUint32(20,data.length,true); c.setUint32(24,data.length,true); c.setUint16(28,name.length,true); c.setUint32(42,off,true);
+    central.push(c,name); off+=30+name.length+data.length; }
+  const csize=central.reduce((n,p)=>n+(p.byteLength||p.length),0), e=new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true); e.setUint16(8,files.length,true); e.setUint16(10,files.length,true); e.setUint32(12,csize,true); e.setUint32(16,off,true);
+  return new Blob([...parts,...central,e],{type:'application/zip'});
+}
+function wallpaper(img,W,H,mode){
+  const c=document.createElement('canvas'); c.width=W; c.height=H; const g=c.getContext('2d'); g.imageSmoothingQuality='high';
+  const iw=img.naturalWidth||img.width, ih=img.naturalHeight||img.height, k=Math.max(W/iw,H/ih), sw=W/k, sh=H/k;
+  let fx=.5, fy=.5; if(mode==='top') fy=0; else if(mode==='bottom') fy=1; else if(mode==='busy'){ try{ const f=autoFocus(img); fx=f.x; fy=f.y; }catch(e){} }
+  const sx=Math.max(0,Math.min(iw-sw,fx*iw-sw/2)), sy=mode==='top'?0:mode==='bottom'?ih-sh:Math.max(0,Math.min(ih-sh,fy*ih-sh/2));
+  g.drawImage(img,sx,sy,sw,sh,0,0,W,H); return {c,up:k};
+}
+$('wpBtn').onclick=()=>$('wpFile').click();
+$('wpFile').onchange=async e=>{
+  const list=[...e.target.files]; e.target.value=''; if(!list.length) return;
+  const sizes=WP_SIZES.filter(z=>state.wpSizes.includes(z[0])), out=[]; let soft=0;
+  busy(true);
+  try{
+    for(let n=0;n<list.length;n++){
+      const img=await loadImage(list[n]), base=list[n].name.replace(/\.[^.]+$/,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||('piece-'+(n+1));
+      for(const [,,W,H] of sizes){ $('busyText').textContent=`Wallpaper ${out.length+1} of ${list.length*sizes.length}…`; await new Promise(r=>setTimeout(r,10));
+        const {c,up}=wallpaper(img,W,H,state.wpCrop); if(up>1.5) soft++;
+        out.push({name:`nowhingness-${base}/${base}-${W}x${H}.jpg`,blob:await toBlob(c)}); }
+    }
+    $('busyText').textContent='Packing the zip…'; await new Promise(r=>setTimeout(r,10));
+    const zip=await makeZip(out), a=document.createElement('a'); a.href=URL.createObjectURL(zip);
+    a.download=`nowhingness-wallpapers-${list.length}-pieces.zip`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+    $('wpNote').textContent=`Made ${out.length} wallpapers (${(zip.size/1e6).toFixed(1)} MB).`+(soft?` ${soft} had to be enlarged more than 1.5×, so they may look soft: use bigger exports for those.`:'');
+    toast('Wallpaper pack saved');
+  }catch(err){ console.error(err); toast('One of the pieces could not be opened'); }
+  busy(false); $('busyText').textContent='Rendering…';
+};
 $('batchFile').onchange=async e=>{
   const list=[...e.target.files]; e.target.value=''; if(!list.length) return;
   const saved={ART,LOOK,TITLE_SPACE,title:state.title,focus:state.focus,pan:state.pan,capStyle:state.capStyle};
