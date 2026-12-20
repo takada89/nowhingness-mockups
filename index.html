@@ -243,13 +243,14 @@ section[data-tab].on{display:block}
   <section data-tab="batch">
     <h2>Carousel set</h2>
     <div class="panel" style="padding:12px 14px">
-      <div class="hint" style="margin-top:0">Full piece, close-up, scene. Tap the picture to pick the close-up.</div>
+      <div class="hint" style="margin-top:0">Art first (it stops the scroll), then the mockup, then an optional close-up. Tap the picture to pick the close-up.</div>
+      <div class="row"><label>Close-up slide</label><label class="switch"><input type="checkbox" id="carDetail"><span></span></label></div>
       <div class="focus-box"><canvas id="focusCanvas" width="10" height="10"></canvas></div>
       <div class="row"><label>Close-up zoom</label><input type="range" id="zoom" min="1.5" max="5" step="0.1"></div>
       <div class="carousel-grid">
-        <div><canvas id="c1"></canvas><small>1 · Full piece</small></div>
-        <div><canvas id="c2"></canvas><small>2 · Detail</small></div>
-        <div><canvas id="c3"></canvas><small>3 · Scene</small></div>
+        <div><canvas id="c1"></canvas><small>1 · Art</small></div>
+        <div><canvas id="c2"></canvas><small>2 · Scene</small></div>
+        <div id="c3box"><canvas id="c3"></canvas><small>3 · Close-up</small></div>
       </div>
     </div>
   </section>
@@ -326,7 +327,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts, newest first. Tap a tile to move or remove it.</p>
   </section>
-  <section><p class="hint foot">Everything stays on this device. Version 55</p></section>
+  <section><p class="hint foot">Everything stays on this device. Version 56</p></section>
 </div>
 </main>
 
@@ -366,7 +367,7 @@ const SCENES = [
   ['gallery','Gallery'],['poster','Taped poster'],['desk','Desk print'],['tablet','Tablet'],['laptop','Laptop'],['monitor','Desktop monitor'],['shirt','T-shirt'],['mug','Mug'],['tote','Tote bag'],['case','Phone case'],['clean','Clean border']
 ];
 const DEFAULTS = {scene:'frame',format:'ig45',wall:'auto',frame:'black',border:'auto',garment:'auto',quality:'hi',tilt:true,
-  title:'',blend:0.3,subject:'auto',batchMode:'carousel',capPlat:'ig',capStyle:'glitch',capApp:'Glitchlab',capMood:'',capCta:'save',capTagPlace:'caption',capAbout:'on',artSize:1,fillScreen:true,reelMotion:'story',reelLen:'9',screenUI:'none',uiIcons:'glass',uiInk:'auto',sig:true,sigText:'Nowhingness',sigStyle:'caps',sigPos:'br',zoom:2.5,focus:{x:.5,y:.5},pan:{x:.5,y:.5}};
+  title:'',blend:0.3,subject:'auto',batchMode:'carousel',capPlat:'ig',capStyle:'glitch',capApp:'Glitchlab',capMood:'',capCta:'save',capTagPlace:'caption',capAbout:'on',artSize:1,fillScreen:true,reelMotion:'artzoom',reelLen:'9',screenUI:'none',uiIcons:'glass',uiInk:'auto',sig:true,sigText:'Nowhingness',sigStyle:'caps',sigPos:'br',zoom:2.5,focus:{x:.5,y:.5},pan:{x:.5,y:.5}};
 let state = Object.assign({}, DEFAULTS);
 try{ const s = JSON.parse(localStorage.getItem('nw-mockup-settings')||'null'); if(s) Object.assign(state, s, {focus:{x:.5,y:.5},pan:{x:.5,y:.5}}); }catch(e){}
 function persist(){ try{ const {focus, pan, ...rest} = state; localStorage.setItem('nw-mockup-settings', JSON.stringify(rest)); }catch(e){} }
@@ -1482,6 +1483,13 @@ const DRAW = {
     art(ctx,x,y,r.w,r.h); ctx.restore();
     signature(ctx,W,H,sigOn(bg),{y:y+r.h+sigSpace*0.72,pos:state.sigPos,x:state.sigPos==='bl'?x:state.sigPos==='br'?x+r.w:W/2,fixed:true});
   },
+  full(ctx,W,H){   // the art itself filling the frame: cropped edge to edge when the shapes match, otherwise whole on a blurred copy of itself
+    const ar=ART.w/ART.h, cr=W/H;
+    if(Math.abs(Math.log(ar/cr))<0.12){ drawCover(ctx,artSrc(),ART.w,ART.h,0,0,W,H,.5,.5,1); }
+    else { ctx.fillStyle=rgb(edgeColour()); ctx.fillRect(0,0,W,H);   // the art's own edge colour, so it reads as one piece
+      const r=fit(ART.w,ART.h,W,H), x=(W-r.w)/2, y=(H-r.h)/2; art(ctx,x,y,r.w,r.h); }
+    signature(ctx,W,H,sigOn(ART.pal.avg),{fixed:true});
+  },
   detail(ctx,W,H){
     drawCover(ctx,artSrc(),ART.w,ART.h,0,0,W,H,state.focus.x,state.focus.y,state.zoom);
     const g=ctx.createLinearGradient(0,H*0.8,0,H); g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,0,.35)');
@@ -1490,6 +1498,9 @@ const DRAW = {
   }
 };
 
+function edgeColour(){ if(ART._edge) return ART._edge; const c=ART.small, w=c.width, h=c.height, d=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data, t=[0,0,0]; let n=0;
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(x>1&&x<w-2&&y>1&&y<h-2) continue; const i=(y*w+x)*4; t[0]+=d[i]; t[1]+=d[i+1]; t[2]+=d[i+2]; n++; }
+  return ART._edge=t.map(v=>v/n); }
 /* ---------- perspective for "My photo" ---------- */
 let BG=null, PREVIEW=false;
 const QUADS={};   // corners per size, stored as fractions of the canvas
@@ -1581,9 +1592,10 @@ function refresh(){
     const pw=document.querySelector('.preview-wrap'), F=FORMATS[state.format], dpr=Math.min(2,devicePixelRatio||1);
     const fit=pw?Math.min(pw.clientWidth/F.w,(pw.clientHeight||pw.clientWidth)/F.h)*Math.max(F.w,F.h)*dpr:0;   // match the screen's real pixels, so a big PC preview isn't blown up
     PREVIEW=true; render($('preview'),state.scene,state.format,Math.round(Math.min(2200,Math.max(1100,fit)))); PREVIEW=false;
-    render($('c1'),'clean',state.format,360);
-    render($('c2'),'detail',state.format,360);
-    render($('c3'),state.scene==='clean'?'frame':state.scene,state.format,360);
+    render($('c1'),'full',state.format,360);
+    render($('c2'),state.scene==='clean'?'frame':state.scene,state.format,360);
+    $('c3box').style.visibility=state.carDetail===false?'hidden':''; if(state.carDetail!==false) render($('c3'),'detail',state.format,360);
+    $('saveCarousel').textContent=`Save carousel (${carouselJobs().length})`;
     drawFocus();
     { const M=PROD.meta&&PROD.meta[state.scene]; // only offer colours this product comes in
       document.querySelectorAll('#garmentChips .chip').forEach(c=>{ const v=c.dataset.val; c.hidden=!!M && v!=='auto' && !(v==='colour'&&state.scene!=='case') && !M.colours.includes(v); }); }
@@ -1769,7 +1781,7 @@ function autoFocus(img){ // the busiest area of the piece makes the best close-u
   let best=0; for(let k=1;k<e.length;k++) if(e[k]>e[best]) best=k;
   return {x:((best%G)+.5)/G, y:(Math.floor(best/G)+.5)/G};
 }
-chips($('batchModeChips'),[['carousel','Carousel (3)'],['scene','Scene only'],['both','Both']],'batchMode');
+chips($('batchModeChips'),[['carousel','Carousel'],['scene','Scene only'],['both','Both']],'batchMode');
 $('batchBtn').onclick=()=>$('batchFile').click();
 /* ---------- Wallpaper pack: clean phone wallpapers in common sizes, zipped ---------- */
 const WP_SIZES=[['a1080','Android 1080×2400',1080,2400],['a1440','Android QHD 1440×3200',1440,3200],['i1179','iPhone 1179×2556',1179,2556],['i1290','iPhone Pro Max 1290×2796',1290,2796],['tab','Tablet 2048×2732',2048,2732],['desk','Desktop 3840×2160',3840,2160]];
@@ -1836,8 +1848,8 @@ $('batchFile').onchange=async e=>{
       state.title=idea.t; TITLE_SPACE={title:idea.t,space:idea.space};
       capSeed=Math.floor(Math.random()*1e6)+1; buildCaption(); rememberTags();
       const jobs = state.batchMode==='scene' ? [[scene,'scene']] :
-                   state.batchMode==='both' ? [['clean','1-full'],['detail','2-detail'],[scene,'3-scene'],['frame'===scene?'dark':'frame','extra']] :
-                   [['clean','1-full'],['detail','2-detail'],[scene,'3-scene']];
+                   state.batchMode==='both' ? [...carouselJobs(scene),['frame'===scene?'dark':'frame','extra']] :
+                   carouselJobs(scene);
       const slug=idea.t.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
       const files=[];
       for(const [sc,tag] of jobs){ const c=render(document.createElement('canvas'),sc,state.format);
@@ -1881,14 +1893,19 @@ function showBatch(results){
 const REEL={W:1080,H:1920,fps:30};
 function reelShots(){
   const sc=state.scene==='clean'||state.scene==='detail'?'frame':state.scene, mk=n=>render(document.createElement('canvas'),n,'story',2880);
-  return state.reelMotion==='story'?[mk(sc),mk('clean'),mk('detail')]:[mk(sc)];
+  if(/^art/.test(state.reelMotion)) return [mk('full')];
+  return state.reelMotion==='story'?[mk('full'),mk(sc),mk('detail')]:[mk(sc)];
 }
 const ease=t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
 function reelFrame(g,shots,t){ // t: 0..1 over the whole reel
   const W=REEL.W, H=REEL.H;
   const draw=(c,z,ox,oy,a)=>{ g.globalAlpha=a; const w=W*z, h=H*z; g.drawImage(c,(W-w)*ox,(H-h)*oy,w,h); };
   g.globalAlpha=1; g.fillStyle='#000'; g.fillRect(0,0,W,H);
-  if(state.reelMotion==='zoom'){ const e=ease(Math.min(1,t/0.9)); draw(shots[0],1+0.3*e,0.5,0.46,1); }
+  if(state.reelMotion==='artzoom'){ const e=ease(t); draw(shots[0],1+0.22*e,0.5,0.5,1); }
+  else if(state.reelMotion==='artspin'){   // slow turn; scaled just enough each frame that no corner shows
+    const e=ease(t), th=(-6+12*e)*Math.PI/180, c=Math.abs(Math.cos(th)), sn=Math.abs(Math.sin(th)), k=Math.max(c+sn*H/W, c+sn*W/H)*(1+0.06*e);
+    g.save(); g.translate(W/2,H/2); g.rotate(th); g.drawImage(shots[0],-W*k/2,-H*k/2,W*k,H*k); g.restore(); }
+  else if(state.reelMotion==='zoom'){ const e=ease(Math.min(1,t/0.9)); draw(shots[0],1+0.3*e,0.5,0.46,1); }
   else if(state.reelMotion==='pan'){ const e=ease(t); draw(shots[0],1.15,0.15+0.7*e,0.5,1); }
   else { const n=shots.length, seg=1/n, fade=0.06;
     for(let i=0;i<n;i++){ const a0=i*seg, a1=a0+seg; if(t<a0-fade||t>a1+fade) continue;
@@ -1931,9 +1948,11 @@ async function makeReel(){
   if(ext==='webm') toast('Saved as WebM: Instagram may need it converted to MP4',4000);
 }
 $('reelBtn').onclick=makeReel;
-chips($('reelMotionChips'),[['story','Scene → full → close-up'],['zoom','Slow zoom in'],['pan','Slow pan']],'reelMotion');
+chips($('reelMotionChips'),[['artzoom','Art: slow zoom'],['artspin','Art: slow turn'],['story','Art → scene → close-up'],['zoom','Scene: slow zoom'],['pan','Scene: slow pan']],'reelMotion');
 chips($('reelLenChips'),[['6','6 s'],['9','9 s'],['12','12 s']],'reelLen');
-$('saveCarousel').onclick=()=>exportSet([['clean','1-full'],['detail','2-detail'],[state.scene==='clean'?'frame':state.scene,'3-scene']]);
+function carouselJobs(sc){ sc=sc||(state.scene==='clean'?'frame':state.scene); return [['full','1-art'],[sc,'2-scene'],...(state.carDetail===false?[]:[['detail','3-closeup']])]; }
+$('saveCarousel').onclick=()=>exportSet(carouselJobs());
+$('carDetail').checked=state.carDetail!==false; $('carDetail').onchange=e=>{ state.carDetail=e.target.checked; persist(); refresh(); };
 
 function busy(on){ $('busy').classList.toggle('show',on); }
 let tt; function toast(t,ms){ const el=$('toast'); el.textContent=t; el.classList.add('show'); clearTimeout(tt); tt=setTimeout(()=>el.classList.remove('show'),ms||2200); }
