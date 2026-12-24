@@ -224,6 +224,7 @@ section[data-tab].on{display:block}
       <div class="row" data-for="frame,gallery,dark,custom"><label>Frame</label><div class="chips" id="frameChips"></div></div>
       <div class="row" data-for="clean"><label>Border colour</label><div class="chips" id="borderChips"></div></div>
       <div class="row" data-for="shirt,hoodie,mug,tote,case"><label>Product colour</label><div class="chips" id="garmentChips"></div></div>
+      <div class="row" data-for="shirt,hoodie,mug,tote"><label>Art background</label><div class="chips" id="printBgChips"></div></div>
       <div class="row" data-for="ff"><label>This photo scene</label><div class="chips"><button class="chip" id="ffEdit">Edit corners &amp; hands</button><button class="chip" id="ffDelete">Delete</button></div></div>
       <div class="row" data-for="phone,galaxy,tablet,laptop,monitor,ff"><label>Fill the screen <small class="sub">crops art</small></label><label class="switch"><input type="checkbox" id="fill"><span></span></label></div>
       <div class="row" data-for="phone,galaxy,tablet"><label>Tilt device</label><label class="switch"><input type="checkbox" id="tilt"><span></span></label></div>
@@ -343,7 +344,7 @@ section[data-tab].on{display:block}
     <h2>What works</h2>
     <div class="panel" style="padding:12px 14px" id="feedSummary"></div>
   </section>
-  <section><p class="hint foot">Everything stays on this device. Version 59</p></section>
+  <section><p class="hint foot">Everything stays on this device. Version 60</p></section>
 </div>
 </main>
 
@@ -951,16 +952,22 @@ function prodCompose(kind,col){
   prodLoad(); const M=PROD.meta&&PROD.meta[kind]; if(!M) return null;
   const base=prodImg(`${kind}_${col}.jpg`), wht=prodImg(`${kind}_${col}_w.jpg`), blk=prodImg(`${kind}_${col}_k.jpg`), map=prodImg(`${kind}_map.png`);
   if(!base||!wht||!blk||!map) return null;
-  const k=Math.max(0.6,Math.min(/^(living|gallery)_|^case/.test(kind)?1:1.25,state.artSize)), key=[ART.name,ART.w,ART.h,k].join('|'), slot=kind+'_'+col;
+  const k=Math.max(0.6,Math.min(/^(living|gallery)_|^case/.test(kind)?1:1.25,state.artSize)), key=[ART.name,ART.w,ART.h,k,printCut(kind)].join('|'), slot=kind+'_'+col;
   if(PROD.cache[slot]&&PROD.cache[slot].key===key) return PROD.cache[slot].cv;
   const N=M.size, [bx,by,bw,bh]=M.box, cv=document.createElement('canvas'); cv.width=N; cv.height=N;
   const g=cv.getContext('2d',{willReadFrequently:true}); g.drawImage(base,0,0);
   const out=g.getImageData(bx,by,bw,bh), d=out.data;
   const t=document.createElement('canvas'); t.width=bw; t.height=bh; const tg=t.getContext('2d',{willReadFrequently:true});
   tg.drawImage(blk,0,0); const K=tg.getImageData(0,0,bw,bh).data; tg.clearRect(0,0,bw,bh); tg.drawImage(wht,0,0); const Wt=tg.getImageData(0,0,bw,bh).data; tg.clearRect(0,0,bw,bh); tg.drawImage(map,0,0); const P=tg.getImageData(0,0,bw,bh).data;
-  const src=ART.img, sc=Math.min(1,1400/Math.max(ART.w,ART.h)), AW=Math.max(2,Math.round(ART.w*sc)), AH=Math.max(2,Math.round(ART.h*sc));
-  const ac=document.createElement('canvas'); ac.width=AW; ac.height=AH; const ag=ac.getContext('2d',{willReadFrequently:true}); ag.imageSmoothingQuality='high'; ag.drawImage(src,0,0,AW,AH);
+  const src=ART.img, cut=printCut(kind), cb=cut?artBounds():[0,0,ART.w,ART.h];   // with the background left off, print just the artwork, at full size
+  const sc=Math.min(1,1400/Math.max(cb[2],cb[3])), AW=Math.max(2,Math.round(cb[2]*sc)), AH=Math.max(2,Math.round(cb[3]*sc));
+  const ac=document.createElement('canvas'); ac.width=AW; ac.height=AH; const ag=ac.getContext('2d',{willReadFrequently:true}); ag.imageSmoothingQuality='high'; ag.drawImage(src,cb[0],cb[1],cb[2],cb[3],0,0,AW,AH);
   const A=ag.getImageData(0,0,AW,AH).data, place=prodPlace(kind,k,AW,AH), aW=M.albW;
+  // Like a real print: the art's plain background isn't inked, so only the artwork itself sits on the fabric
+  let Al=null;
+  if(cut){ const bg=edgeColour(); Al=new Uint8Array(AW*AH);
+    for(let j=0,q=0;j<AW*AH;j++,q+=4){ const dr=A[q]-bg[0], dg=A[q+1]-bg[1], db=A[q+2]-bg[2], dd=Math.sqrt(dr*dr+dg*dg+db*db);
+      Al[j]=dd<=14?0:dd>=64?255:Math.round((dd-14)/50*255); } }
   for(let i=0,n=bw*bh;i<n;i++){
     const o=i*4, r=P[o], gg=P[o+1], b=P[o+2]; if(!(r|gg|b)) continue;
     const xy=place((((r<<4)|(gg>>4))-1)/4094, ((((gg&15)<<8)|b)-1)/4094), ax=xy[0], ay=xy[1];
@@ -972,7 +979,9 @@ function prodCompose(kind,col){
     for(let c=0;c<3;c++){
       const a=(SRGB2LIN[A[p00+c]]*(1-tx)+SRGB2LIN[A[p10+c]]*tx)*(1-ty)+(SRGB2LIN[A[p01+c]]*(1-tx)+SRGB2LIN[A[p11+c]]*tx)*ty;
       const wl=SRGB2LIN[Wt[o+c]], kl=SRGB2LIN[K[o+c]], v=kl+(wl-kl)*a/aW[c];
-      const ov=LIN2SRGB[v<=0?0:v>=1?4096:(v*4096)|0]; d[o+c]=edge?(d[o+c]+ov)>>1:ov;
+      let ov=LIN2SRGB[v<=0?0:v>=1?4096:(v*4096)|0];
+      if(Al){ const al=((Al[y0*AW+x0]*(1-tx)+Al[y0*AW+x1]*tx)*(1-ty)+(Al[y1*AW+x0]*(1-tx)+Al[y1*AW+x1]*tx)*ty)/255; ov=d[o+c]+(ov-d[o+c])*al; }
+      d[o+c]=edge?(d[o+c]+ov)>>1:ov;
     }
   }
   g.putImageData(out,bx,by);
@@ -1027,6 +1036,18 @@ function roomSharp(ctx,kind,col,ox,oy,s){
   }
   ctx.putImageData(img,X0,Y0);
 }
+// is the art's border one plain colour? then a print leaves it out (Auto), unless the person keeps it
+function bgPlain(){ if(ART._plain!=null) return ART._plain; const c=ART.small, w=c.width, h=c.height, d=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data, e=edgeColour(); let s=0,n=0;
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(x>1&&x<w-2&&y>1&&y<h-2) continue; const i=(y*w+x)*4; s+=Math.abs(d[i]-e[0])+Math.abs(d[i+1]-e[1])+Math.abs(d[i+2]-e[2]); n++; }
+  return ART._plain=(s/n/3)<10; }
+function artBounds(){ if(ART._bounds) return ART._bounds; const c=ART.mid, w=c.width, h=c.height, d=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data, e=edgeColour();
+  let x0=w,y0=h,x1=-1,y1=-1;
+  for(let y=0;y<h;y+=2) for(let x=0;x<w;x+=2){ const i=(y*w+x)*4; if(Math.abs(d[i]-e[0])+Math.abs(d[i+1]-e[1])+Math.abs(d[i+2]-e[2])>60){ if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; } }
+  if(x1<0) return ART._bounds=[0,0,ART.w,ART.h];
+  const k=ART.w/w, pad=Math.round(Math.max(x1-x0,y1-y0)*0.04);
+  x0=Math.max(0,x0-pad); y0=Math.max(0,y0-pad); x1=Math.min(w,x1+pad); y1=Math.min(h,y1+pad);
+  return ART._bounds=[x0*k,y0*k,(x1-x0)*k,(y1-y0)*k]; }
+function printCut(kind){ if(kind==='case'||/^(living|gallery)_/.test(kind)) return false; const m=state.printBg||'auto'; return m==='cut'||(m==='auto'&&bgPlain()); }
 function prodColour(kind){
   if(kind==='case') return state.garment==='white'?'white':'black';
   if(state.garment==='colour') return kind==='hoodie'?(lum(ART.pal.avg)>0.55?'black':'white'):null;   // the hoodie only exists as a 3D render
@@ -1034,6 +1055,7 @@ function prodColour(kind){
   if(cols.includes(state.garment)) return state.garment;   // colours this product was rendered in
   if(kind==='mug') return 'white';
   if(kind==='tote') return state.garment==='black'?'black':'natural';
+  if(printCut(kind)){ const e=edgeColour(); return (e[0]+e[1]+e[2])/3<110?'black':'white'; }   // art made on black goes on a black garment, like most real shops do
   return lum(ART.pal.avg)>0.55?'black':'white';
 }
 // small museum label beside the framed print, lit like the wall around it
@@ -1701,6 +1723,7 @@ chips($('borderChips'),[['auto','Auto'],['white','White'],['black','Black'],['co
 chips($('screenUIChips'),[['none','Wallpaper only'],['lock','Lock screen'],['home','Home screen']],'screenUI');
 chips($('uiIconsChips'),[['vivid','Colourful'],['glass','Glass'],['solid','Solid'],['colour','From art'],['mono','Outline']],'uiIcons');
 chips($('uiInkChips'),[['auto','Auto'],['light','White'],['dark','Black']],'uiInk');
+chips($('printBgChips'),[['auto','Auto'],['cut','Leave it off'],['keep','Print it']],'printBg');
 chips($('garmentChips'),[['auto','Auto'],['white','White'],['black','Black'],['grey','Heather grey'],['navy','Navy'],['sand','Sand'],['sage','Sage'],['colour','From art']],'garment');
 chips($('sigStyleChips'),[['caps','CAPS'],['script','Script'],['mono','Mono']],'sigStyle');
 chips($('sigPosChips'),[['bl','Left'],['bc','Centre'],['br','Right']],'sigPos');
