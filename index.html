@@ -49,7 +49,13 @@ h2{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--mute
 body.noart .controls,body.noart #tabs,body.noart #dragHint{display:none}
 .panel{background:var(--panel);border-radius:14px;padding:4px 14px}
 input[type=text]{background:var(--chip);border:0;border-radius:10px;color:var(--text);font:inherit;padding:9px 12px;width:60%}
-input[type=range]{width:55%;accent-color:#e8e8ee}
+input[type=range]{width:55%;-webkit-appearance:none;appearance:none;background:transparent;height:28px;cursor:pointer;touch-action:pan-y}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:#3a3a44}
+input[type=range]::-moz-range-track{height:4px;border-radius:4px;background:#3a3a44}
+input[type=range]::-moz-range-progress{height:4px;border-radius:4px;background:#e8e8ee}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-8px;border-radius:50%;background:#fff;border:0;box-shadow:0 1px 4px rgba(0,0,0,.6),0 0 0 3px rgba(255,255,255,.12)}
+input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:#fff;border:0;box-shadow:0 1px 4px rgba(0,0,0,.6)}
+input[type=range]:active::-webkit-slider-thumb{transform:scale(1.15)}
 .switch{position:relative;width:46px;height:28px;flex:0 0 auto}
 .switch input{opacity:0;width:0;height:0}
 button,.chip,.btn{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
@@ -349,7 +355,7 @@ section[data-tab].on{display:block}
     <h2>What works</h2>
     <div class="panel" style="padding:12px 14px" id="feedSummary"></div>
   </section>
-  <section><p class="hint foot">Everything stays on this device. Version 62</p></section>
+  <section><p class="hint foot">Everything stays on this device. Version 63</p></section>
 </div>
 </main>
 
@@ -971,9 +977,9 @@ function prodCompose(kind,col){
   const A=ag.getImageData(0,0,AW,AH).data, place=prodPlace(kind,k,AW,AH), aW=M.albW;
   // Like a real print: the art's plain background isn't inked, so only the artwork itself sits on the fabric
   let Al=null;
-  if(cut){ const bg=edgeColour(); Al=new Uint8Array(AW*AH);
-    for(let j=0,q=0;j<AW*AH;j++,q+=4){ const dr=A[q]-bg[0], dg=A[q+1]-bg[1], db=A[q+2]-bg[2], dd=Math.sqrt(dr*dr+dg*dg+db*db);
-      const al=dd<=14?0:dd>=64?1:(dd-14)/50; Al[j]=Math.round(al*255);
+  if(cut){ const bg=edgeColour(), K2=knockAlpha(A,AW,AH,bg); Al=new Uint8Array(AW*AH);
+    for(let j=0,q=0;j<AW*AH;j++,q+=4){
+      const al=K2[j]; Al[j]=Math.round(al*255);
       if(al>0&&al<1) for(let c=0;c<3;c++) A[q+c]=Math.max(0,Math.min(255,(A[q+c]-bg[c]*(1-al))/al)); } }
   for(let i=0,n=bw*bh;i<n;i++){
     const o=i*4, r=P[o], gg=P[o+1], b=P[o+2]; if(!(r|gg|b)) continue;
@@ -1047,6 +1053,11 @@ function roomSharp(ctx,kind,col,ox,oy,s){
 function bgPlain(){ if(ART._plain!=null) return ART._plain; const c=ART.small, w=c.width, h=c.height, d=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data, e=edgeColour(); let s=0,n=0;
   for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(x>1&&x<w-2&&y>1&&y<h-2) continue; const i=(y*w+x)*4; s+=Math.abs(d[i]-e[0])+Math.abs(d[i+1]-e[1])+Math.abs(d[i+2]-e[2]); n++; }
   return ART._plain=(s/n/3)<10; }
+function knockAlpha(d,w,h,bg){ const n=w*h, dist=new Float32Array(n);
+  for(let j=0,q=0;j<n;j++,q+=4){ const dr=d[q]-bg[0], dg=d[q+1]-bg[1], db=d[q+2]-bg[2]; dist[j]=Math.sqrt(dr*dr+dg*dg+db*db); }
+  const r=Math.max(1,Math.round(Math.max(w,h)/700)), b=boxBlur(dist,w,h,r), al=new Float32Array(n);
+  for(let j=0;j<n;j++){ const v=Math.min(b[j],dist[j]*1.2+4); al[j]=v<=22?0:v>=72?1:(v-22)/50; }
+  return al; }
 function artBounds(){ if(ART._bounds) return ART._bounds; const c=ART.mid, w=c.width, h=c.height, d=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data, e=edgeColour();
   let x0=w,y0=h,x1=-1,y1=-1;
   for(let y=0;y<h;y+=2) for(let x=0;x<w;x+=2){ const i=(y*w+x)*4; if(Math.abs(d[i]-e[0])+Math.abs(d[i+1]-e[1])+Math.abs(d[i+2]-e[2])>60){ if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; } }
@@ -1611,7 +1622,8 @@ function garmentArt(){
   const sc=Math.min(1,(PREVIEW?1000:2400)/Math.max(b[2],b[3])), w=Math.max(2,Math.round(b[2]*sc)), h=Math.max(2,Math.round(b[3]*sc));
   const c=document.createElement('canvas'); c.width=w; c.height=h; const g=c.getContext('2d',{willReadFrequently:true}); g.imageSmoothingQuality='high'; g.drawImage(ART.img,b[0],b[1],b[2],b[3],0,0,w,h);
   if(cut){ const bg=edgeColour(), im=g.getImageData(0,0,w,h), d=im.data;
-    for(let q=0;q<d.length;q+=4){ const dr=d[q]-bg[0], dg=d[q+1]-bg[1], db=d[q+2]-bg[2], dd=Math.sqrt(dr*dr+dg*dg+db*db); const al=dd<=14?0:dd>=64?1:(dd-14)/50; d[q+3]=Math.round(al*255);
+    const K2=knockAlpha(d,w,h,bg);
+    for(let q=0,j=0;q<d.length;q+=4,j++){ const al=K2[j]; d[q+3]=Math.round(al*255);
       if(al>0&&al<1) for(let c=0;c<3;c++) d[q+c]=Math.max(0,Math.min(255,(d[q+c]-bg[c]*(1-al))/al)); }   // take the background's tint out of soft edges, so no dark halo
     g.putImageData(im,0,0); }
   ART._garm={key,c}; return c;
