@@ -223,7 +223,7 @@ section[data-tab].on{display:block}
   <section data-tab="scene">
     <h2 id="adjustHead">Adjust</h2>
     <div class="panel">
-      <div class="row"><label>Art size</label><input type="range" id="artSize" min="0.7" max="1.25" step="0.01"></div>
+      <div class="row" data-not="custom,garment"><label>Art size</label><input type="range" id="artSize" min="0.7" max="1.25" step="0.01"></div>
       <div class="row" data-for="poster,desk,laptop"><label>Wall / desk</label><div class="chips" id="wallChips"></div></div>
       <div class="row" data-for="garment"><label>Garment photo</label><div class="chips"><button class="chip" id="pickGarm">Pick photo</button><button class="chip" id="resetQuadG">Reset corners</button></div></div>
       <div class="row" data-for="garment"><label>Print size</label><input type="range" id="garmSize" min="0.4" max="1.8" step="0.01"></div>
@@ -244,7 +244,6 @@ section[data-tab].on{display:block}
       <div class="row" data-for="phone,galaxy,ff" id="uiInkRow"><label>Icons &amp; text</label><div class="chips" id="uiInkChips"></div></div>
       <div class="row" data-for="phone,galaxy,ff" id="uiIconsRow"><label>App icons</label><div class="chips" id="uiIconsChips"></div></div>
       <div class="row" data-for="gallery"><label>Title on label</label><input type="text" id="title" placeholder="Untitled" maxlength="40"></div>
-      <div class="row"><label>Save quality <small class="sub" id="qualityHint"></small></label><div class="chips" id="qualityChips"></div></div>
     </div>
   </section>
   <section class="looks" data-tab="scene">
@@ -260,6 +259,12 @@ section[data-tab].on{display:block}
       <div class="row"><label>Name</label><input type="text" id="sigText" maxlength="30"></div>
       <div class="row"><label>Style</label><div class="chips" id="sigStyleChips"></div></div>
       <div class="row"><label>Position</label><div class="chips" id="sigPosChips"></div></div>
+    </div>
+  </section>
+  <section data-tab="batch">
+    <h2>Saving</h2>
+    <div class="panel" style="padding:4px 14px">
+      <div class="row"><label>Save quality <small class="sub" id="qualityHint"></small></label><div class="chips" id="qualityChips"></div></div>
     </div>
   </section>
   <section data-tab="batch">
@@ -355,7 +360,7 @@ section[data-tab].on{display:block}
     <h2>What works</h2>
     <div class="panel" style="padding:12px 14px" id="feedSummary"></div>
   </section>
-  <section><p class="hint foot">Everything stays on this device. Version 63</p></section>
+  <section><p class="hint foot">Everything stays on this device. Version 64</p></section>
 </div>
 </main>
 
@@ -386,14 +391,14 @@ section[data-tab].on{display:block}
 "use strict";
 /* ---------- settings ---------- */
 const FORMATS = {
-  ig45:  {w:1080,h:1350,label:'Instagram 4:5'},
+  ig45:  {w:1080,h:1350,label:'Post 4:5'},
   ig11:  {w:1080,h:1080,label:'Square 1:1'},
-  story: {w:1080,h:1920,label:'Story / Reel 9:16'},
-  x169:  {w:1600,h:900, label:'Twitter / X 16:9'}
+  story: {w:1080,h:1920,label:'Story 9:16'},
+  x169:  {w:1600,h:900, label:'X 16:9'}
 };
 const SCENES = [
-  ['custom','My photo'],['garment','My garment photo'],['frame','Framed on wall'],['dark','Dark room glow'],['phone','Phone screen'],['galaxy','Galaxy Ultra'],
-  ['gallery','Gallery'],['poster','Taped poster'],['desk','Desk print'],['tablet','Tablet'],['laptop','Laptop'],['monitor','Desktop monitor'],['shirt','T-shirt'],['hoodie','Hoodie'],['mug','Mug'],['tote','Tote bag'],['case','Phone case'],['clean','Clean border']
+  ['custom','My photo'],['frame','Framed on wall'],['dark','Dark room glow'],['phone','Phone screen'],['galaxy','Galaxy Ultra'],
+  ['gallery','Gallery'],['poster','Taped poster'],['desk','Desk print'],['tablet','Tablet'],['laptop','Laptop'],['monitor','Desktop monitor'],['shirt','T-shirt'],['hoodie','Hoodie'],['mug','Mug'],['tote','Tote bag'],['case','Phone case'],['garment','Your garment photo'],['clean','Clean border']
 ];
 const DEFAULTS = {scene:'frame',format:'ig45',wall:'auto',frame:'black',border:'auto',garment:'auto',quality:'hi',tilt:true,
   title:'',blend:0.3,subject:'auto',batchMode:'carousel',capPlat:'ig',capStyle:'glitch',capApp:'Glitchlab',capMood:'',capCta:'save',capTagPlace:'caption',capAbout:'on',artSize:1,fillScreen:true,reelMotion:'artzoom',reelLen:'20',reelSize:'11',screenUI:'none',uiIcons:'glass',uiInk:'auto',sig:true,sigText:'Nowhingness',sigStyle:'caps',sigPos:'br',zoom:2.5,focus:{x:.5,y:.5},pan:{x:.5,y:.5}};
@@ -1726,7 +1731,9 @@ function refresh(){
   raf=requestAnimationFrame(()=>{ rafT=setTimeout(refreshNow,0); });
 }
 function refreshNow(){ {
-    document.querySelectorAll('.row[data-for]').forEach(r=>{ r.style.display = r.dataset.for.split(',').includes(String(state.scene).startsWith('ff:')?'ff':state.scene)?'':'none'; });
+    { const sc=String(state.scene).startsWith('ff:')?'ff':state.scene;
+      document.querySelectorAll('.row[data-for]').forEach(r=>{ r.style.display = r.dataset.for.split(',').includes(sc)?'':'none'; });
+      document.querySelectorAll('.row[data-not]').forEach(r=>{ r.style.display = r.dataset.not.split(',').includes(sc)?'none':''; }); }
     if(state.screenUI!=='home' && $('uiIconsRow')) $('uiIconsRow').style.display='none';
     if((!state.screenUI||state.screenUI==='none') && $('uiInkRow')) $('uiInkRow').style.display='none';
     const canDrag = (isScreenScene(state.scene) && state.fillScreen) || state.scene==='custom' || state.scene==='garment';
@@ -1769,8 +1776,8 @@ function drawFocus(){
 
 /* ---------- UI ---------- */
 const SCENE_CATS=[['wall','Wall art'],['devices','Devices'],['products','Products'],['mine','My photos']];
-function sceneCat(v){ v=String(v); if(v==='custom'||v==='garment'||v.startsWith('ff:')) return 'mine';
-  if(/^(phone|galaxy|tablet|laptop|monitor)$/.test(v)) return 'devices'; if(/^(shirt|hoodie|mug|tote|case)$/.test(v)) return 'products'; return 'wall'; }
+function sceneCat(v){ v=String(v); if(v==='custom'||v.startsWith('ff:')) return 'mine';
+  if(/^(phone|galaxy|tablet|laptop|monitor)$/.test(v)) return 'devices'; if(/^(shirt|hoodie|garment|mug|tote|case)$/.test(v)) return 'products'; return 'wall'; }
 function applySceneCat(){
   const el=$('sceneChips'), bar=$('sceneCats'); if(!el||!bar) return;
   if(!SCENE_CATS.some(c=>c[0]===state.sceneCat)) state.sceneCat=sceneCat(state.scene);
