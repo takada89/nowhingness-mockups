@@ -327,7 +327,7 @@ section[data-tab].on{display:block}
     </div>
     <p class="hint">Add your last posts, newest first. Tap a tile to move or remove it.</p>
   </section>
-  <section><p class="hint foot">Everything stays on this device. Version 56</p></section>
+  <section><p class="hint foot">Everything stays on this device. Version 57</p></section>
 </div>
 </main>
 
@@ -427,7 +427,7 @@ function noise(ctx,W,H,alpha,mode='overlay'){
   ctx.save();ctx.globalAlpha=alpha;ctx.globalCompositeOperation=mode;ctx.fillStyle=ctx.createPattern(NOISE,'repeat');ctx.fillRect(0,0,W,H);ctx.restore();
 }
 /* seeded random so scenes look the same in preview and export */
-function rng(seed){return ()=>{seed=(seed*16807)%2147483647;return (seed-1)/2147483646;};}
+function rng(seed){ let a=(seed*2654435761)>>>0; return ()=>{ a=(a+0x6D2B79F5)>>>0; let t=a; t=Math.imul(t^(t>>>15),t|1); t^=t+Math.imul(t^(t>>>7),t|61); return ((t^(t>>>14))>>>0)/4294967296; }; }   // mulberry32: nearby seeds give unrelated picks
 
 /* ---------- drawing helpers ---------- */
 function shadow(ctx,blur,ox,oy,color){ctx.shadowColor=color;ctx.shadowBlur=blur*S;ctx.shadowOffsetX=ox*S;ctx.shadowOffsetY=oy*S;}
@@ -2103,14 +2103,14 @@ const INGREDIENTS=t=>{ const a=[];
 function seeLine(t,r){
   const cl=colourList(t), gl=t.glossy?pick([' with a wet, glossy shine',', glossy as lacquer',', shining like oil'],r):'';
   if(t.flow) return pick([`Ribbons of ${cl}${gl}, folding over each other.`,`Waves of ${cl}${gl}, all moving the same way.`,
-                          `Folds of ${cl}${gl}, rolling like a slow tide.`,`${cap(cl)} poured into ribbons${gl}.`],r);
-  if(t.swirl) return pick([`${cap(cl)} turning around itself.`,`Rings and swirls of ${cl}.`],r);
-  if(t.tunnel) return pick([`A tunnel of ${cl}, pulling everything toward the dark middle.`,`${cap(cl)} closing in around a dark centre.`],r);
-  if(t.pattern) return pick([`Rosettes and rings of ${cl}, packed edge to edge.`,`A dense pattern of ${cl}, repeating until it hums.`],r);
-  if(t.bandsH||t.bandsV) return pick([`Bands of ${cl}, broken and shifted.`,`${cap(cl)}, sliced into scanlines.`],r);
-  if(t.symmetric) return pick([`Mirrored shapes in ${cl}.`,`${cap(cl)}, folded into a mirror.`],r);
-  if(t.minimal) return pick([`Soft ${cl}, with room to breathe.`,`Quiet ${cl}, and a lot of space.`],r);
-  return pick([`${cap(cl)}, layered and loud.`,`${cap(cl)}, all at once.`],r);
+                          `Folds of ${cl}${gl}, rolling like a slow tide.`,`${cap(cl)} poured into ribbons${gl}.`,`Slow currents of ${cl}.`,`${cap(cl)}, stretched thin and still moving.`],r);
+  if(t.swirl) return pick([`${cap(cl)} turning around itself.`,`Rings and swirls of ${cl}.`,`A slow spin of ${cl}.`,`${cap(cl)}, caught mid-turn.`,`Round and round in ${cl}.`],r);
+  if(t.tunnel) return pick([`A tunnel of ${cl}, pulling everything toward the dark middle.`,`${cap(cl)} closing in around a dark centre.`,`Down the middle, through ${cl}.`,`Rings of ${cl} falling inward.`],r);
+  if(t.pattern) return pick([`Rosettes and rings of ${cl}, packed edge to edge.`,`A dense pattern of ${cl}, repeating until it hums.`,`${cap(cl)}, tiled over and over.`,`Pattern on pattern, ${cl} all the way.`],r);
+  if(t.bandsH||t.bandsV) return pick([`Bands of ${cl}, broken and shifted.`,`${cap(cl)}, sliced into scanlines.`,`Stripes of ${cl}, slipping out of line.`,`${cap(cl)} in layers, nudged off course.`,`Line after line of ${cl}.`],r);
+  if(t.symmetric) return pick([`Mirrored shapes in ${cl}.`,`${cap(cl)}, folded into a mirror.`,`Both halves of ${cl}, meeting in the middle.`,`${cap(cl)}, reflected back at itself.`],r);
+  if(t.minimal) return pick([`Soft ${cl}, with room to breathe.`,`Quiet ${cl}, and a lot of space.`,`Just ${cl}, and the space around it.`,`${cap(cl)}, kept simple.`,`Less noise, more ${cl}.`],r);
+  return pick([`${cap(cl)}, layered and loud.`,`${cap(cl)}, all at once.`,`Too much ${cl}, on purpose.`,`${cap(cl)}, stacked high.`],r);
 }
 const cap=x=>x.charAt(0).toUpperCase()+x.slice(1);
 function describeLine(space,t,r){
@@ -2267,10 +2267,10 @@ const OPENERS = {
   generative:['Rules in, chaos out.','Made by a process, picked by eye.','Somewhere between control and accident.']
 };
 const CTAS = {
-  save:   ['Save it for later if it hits.','Save this one for a rainy day.'],
-  fav:    ['Which slide is your favourite, 1, 2 or 3?','Full piece or close-up, which one wins?'],
-  prints: ['Prints coming soon. Comment "print" if you want one.','Would you hang this on your wall? Prints are on the way.'],
-  follow: ['Follow for new work every week.','More of this every week, follow along.'],
+  save:   ['Save it for later if it hits.','Save this one for a rainy day.','Worth a save?','Keep it in your saves.','Save it, come back to it.','Saved = more like this.'],
+  fav:    ['Which slide is your favourite?','Full piece or close-up, which one wins?','Slide 1 or slide 3?','Pick a slide, tell me why.','Which one would you keep?'],
+  prints: ['Prints coming soon. Comment "print" if you want one.','Would you hang this on your wall? Prints are on the way.','Want this on a wall? Say so below.','Thinking about prints of this one. Interested?'],
+  follow: ['Follow for new work every week.','More of this every week, follow along.','New pieces every week. Stick around.','Follow if you want more like this.'],
   none:   ['']
 };
 function pick(a,r){ return a[Math.floor(r()*a.length)]; }
@@ -2309,6 +2309,10 @@ function buildTags(r){
   return out.slice(0,5);   // Instagram's limit
 }
 let CAP={text:'',tags:[]};
+let CAP_LAST=null;
+function recentLines(){ try{ return JSON.parse(localStorage.getItem('nw-recent-lines')||'[]'); }catch(e){ return []; } }
+function rememberLines(){ if(!CAP_LAST) return; try{ const add=[CAP_LAST.opener,CAP_LAST.cta,CAP_LAST.about&&CAP_LAST.about.split(/\s+/).slice(0,3).join(' ')].filter(Boolean);
+  localStorage.setItem('nw-recent-lines',JSON.stringify(recentLines().filter(x=>!add.includes(x)).concat(add).slice(-24))); }catch(e){} }
 function buildCaption(){
   const r=rng(capSeed), ig=state.capPlat==='ig';
   const title=(state.title||'').trim(), mood=(state.capMood||'').trim(), name=(state.sigText||'Nowhingness').trim();
@@ -2326,8 +2330,13 @@ function buildCaption(){
   if(title) lines.push(title);
   const body=[opener];
   if(mood) body.push(mood.charAt(0).toUpperCase()+mood.slice(1)+(/[.!?]$/.test(mood)?'':'.'));
-  const cta=pick(CTAS[state.capCta],r);
-  const about = ig && state.capAbout!=='off' && LOOK && LOOK.ai && LOOK.ai.about;
+  const recentL=recentLines(), fresh=list=>{ const f=list.filter(x=>!recentL.includes(x)); return f.length?f:list; };
+  if(!aiLine && recentL.includes(opener)){ for(let k=0;k<6&&recentL.includes(opener);k++) opener=LOOK&&subj==='art'?seeLine(LOOK,r):pick(OPENERS[state.capStyle],r); }
+  body[0]=opener;
+  const cta=pick(fresh(CTAS[state.capCta]),r);
+  const abouts = LOOK && LOOK.ai ? (LOOK.ai.abouts||[LOOK.ai.about]).filter(Boolean) : [];
+  const about = ig && state.capAbout!=='off' && abouts.length && abouts[capSeed%abouts.length];
+  CAP_LAST={opener,cta,about};
   if(about){ lines.push(body.join(' ')); lines.push(about); if(cta) lines.push(cta); }
   else { if(cta) body.push(cta); lines.push(body.join(' ')); }
   if(ig) lines.push(`— ${name}`);
@@ -2350,14 +2359,15 @@ function copyText(t,msg){
 }
 function fallbackCopy(t,msg){ const ta=document.createElement('textarea'); ta.value=t; ta.style.position='fixed'; ta.style.opacity='0'; document.body.appendChild(ta); ta.select();
   try{ document.execCommand('copy'); toast(msg); }catch(e){ toast('Long-press the text to copy'); } ta.remove(); }
-function rememberTags(){ try{ const r=recentTags().concat(CAP.tags).slice(-40); localStorage.setItem('nw-recent-tags',JSON.stringify(r)); }catch(e){} }
+function rememberTags(){ rememberLines(); try{ const r=recentTags().concat(CAP.tags).slice(-40); localStorage.setItem('nw-recent-tags',JSON.stringify(r)); }catch(e){} }
 const capRefresh=()=>{ persist(); buildCaption(); };
 function capChips(el,items,key){ chips(el,items,key); el.querySelectorAll('.chip').forEach(b=>{ const o=b.onclick; b.onclick=()=>{o(); buildCaption();}; }); }
 chips($('subjectChips'),[['auto','Auto'],['art','Art'],['people','People'],['place','Place'],['nature','Nature']],'subject');
 $('subjectChips').querySelectorAll('.chip').forEach(b=>{ const o=b.onclick; b.onclick=()=>{ o(); titleSeed=Math.floor(Math.random()*1e6)+1; if(LOOK) applyLook(); }; });
 capChips($('capPlatChips'),[['ig','Instagram'],['x','Twitter / X']],'capPlat');
 capChips($('capStyleChips'),[['glitch','Glitch'],['abstract','Abstract'],['photo','Photo'],['generative','Generative']],'capStyle');
-capChips($('capAppChips'),[['Glitchlab','Glitchlab'],['Chromalab','Chromalab'],['Onelab','Onelab'],['none','Don\'t say']],'capApp');
+capChips($('capAppChips'),[['Lumism','Lumism'],['Glitchlab','Glitchlab'],['Chromalab','Chromalab'],['Onelab','Onelab'],['none','Don\'t say']],'capApp');
+$('capAppChips').querySelector('[data-val="Lumism"]').addEventListener('click',()=>{ if(state.capStyle==='glitch'){ state.capStyle='generative'; $('capStyleChips').querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed',c.dataset.val==='generative')); persist(); buildCaption(); } });
 capChips($('capCtaChips'),[['save','Save'],['fav','Pick a slide'],['prints','Prints'],['follow','Follow'],['none','Nothing']],'capCta');
 capChips($('capTagPlaceChips'),[['caption','Caption'],['comment','First comment']],'capTagPlace');
 capChips($('capAboutChips'),[['on','✦ Add Gemini explanation'],['off','Short caption']],'capAbout');
@@ -2494,11 +2504,12 @@ async function geminiModels(key){
 function aiKey(){ try{ return localStorage.getItem('nw-gemini-key')||''; }catch(e){ return ''; } }
 function aiPrompt(){
   const app=state.capApp!=='none'?state.capApp:null, name=(state.sigText||'Nowhingness').trim();
-  return `You are naming an artwork by the digital artist ${name}${app?` (made on a phone with the app ${app})`:''}.
+  const recent=recentLines().filter(x=>x.split(' ').length<=3).slice(-6);
+  return `You are naming an artwork by the digital artist ${name}${app==='Lumism'?' (made in Lumism, their own generative art app)':app?` (made on a phone with the app ${app})`:''}.
 Look closely at the image: the shapes, motion, texture, surface, colours and mood. If it is a photo, note who or what is in it.
-Return JSON only, in this shape: {"look":"...","about":"...","titles":[{"title":"...","line":"..."}],"hashtags":["#...","#...","#..."]}
+Return JSON only, in this shape: {"look":"...","abouts":["...","...","..."],"titles":[{"title":"...","line":"..."}],"hashtags":["#...","#...","#..."]}
 - "look": one plain sentence (under 25 words) saying what is actually in the image: subject, shapes, colours, surface.
-- "about": a short explanation of the piece for the caption, 2 or 3 sentences (40 to 70 words), written as the artist's own voice (first person is fine). Talk about what the eye does, the texture or process feel, and the mood or idea it suggests. Concrete and sensory, not gallery jargon; no clichés like "invites the viewer", "journey", "tapestry", "testament", "delve". No emojis or hashtags.
+- "abouts": 3 different short caption texts about the piece, 1 or 2 sentences each (15 to 45 words), in the artist's voice. Make the 3 clearly different in shape: one starts with a concrete detail you can see (a colour, an edge, a shape), one is a short punchy statement, one is a question or a thought about how it was made. Rules: never start with "I", "This piece", "This work" or "Here"; use "I" at most once; do not use the words "feel", "feels", "feeling", "wanted", "evokes", "captures", "invites", "journey", "tapestry", "testament", "delve", "vibrant", "mesmerizing". Concrete and sensory, plain words, no gallery jargon. No emojis or hashtags.${recent.length?` Do not start the same way as these recent captions: ${recent.map(x=>'"'+x+'…"').join(', ')}.`:''}
 - 6 titles, 2 to 4 words each, evocative and specific to what is visible, in the spirit of "Rosette Passage" (a concrete motif plus a place or feeling). No generic words like "Abstract", "Untitled", "Art", "Dream".
 - For each title, "line" is one caption sentence in this style: "A corridor built from color, pattern, and noise." Keep it under 15 words, no emojis, no hashtags.
 - 3 Instagram hashtags that are specific to this image (lowercase, no spaces). Do not include #${name.toLowerCase().replace(/[^a-z0-9_]/g,'')}${app?` or #${app.toLowerCase()}`:''}.`;
@@ -2549,7 +2560,8 @@ async function aiTitles(){
     const hashtags=(data.hashtags||[]).map(h=>'#'+String(h).replace(/^#/,'').toLowerCase().replace(/[^a-z0-9_]/g,'')).filter(h=>h.length>2).slice(0,3);
     if(!titles.length) throw new Error('empty answer');
     const clean=v=>String(v||'').replace(/\s+/g,' ').trim().slice(0,600);
-    if(LOOK===look){ look.ai={titles,hashtags,look:clean(data.look),about:clean(data.about)}; setLookLine(); showTitleIdeas(); buildCaption(); toast('AI titles ready'); }
+    const abouts=(Array.isArray(data.abouts)?data.abouts:[data.about]).map(clean).filter(Boolean).slice(0,3);
+    if(LOOK===look){ look.ai={titles,hashtags,look:clean(data.look),about:abouts[0]||'',abouts}; setLookLine(); showTitleIdeas(); buildCaption(); toast('AI titles ready'); }
   }catch(e){
     console.warn(e); const m=String(e.message||e);
     toast(/API key|API_KEY|permission|401|403/i.test(m)?'Gemini did not accept the key. Check it and paste again.':/quota|429|exhausted/i.test(m)?'Gemini free limit reached. Try again later.':/JSON/i.test(m)?'Gemini answered in a strange format. Tap ✦ AI titles again.':'Gemini did not answer: '+m.slice(0,220),9000);
