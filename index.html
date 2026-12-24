@@ -123,9 +123,16 @@ textarea{width:100%;min-height:170px;background:var(--chip);border:0;border-radi
 .look-row{display:flex;align-items:center;gap:6px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.07)}
 .look-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .look-row .chip{padding:8px 11px;font-size:13px}
+.stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}
+.stat-grid label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+.stat-grid input{background:var(--chip);border:0;border-radius:10px;color:var(--text);font:inherit;padding:9px 8px;width:100%;box-sizing:border-box}
+.best-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.best-row figure{margin:0}.best-row img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:8px;display:block}
+.best-row figcaption{font-size:12px;color:var(--muted);margin-top:4px}
 .feed-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin:8px 0;background:#000;border-radius:10px;overflow:hidden}
 .feed-tile{position:relative;aspect-ratio:3/4;background:#16161a;border:0;padding:0;overflow:hidden}
 .feed-tile canvas,.feed-tile img{width:100%;height:100%;object-fit:cover;display:block}
+.feed-tile .tag.stat{top:auto;bottom:5px;background:rgba(0,0,0,.65);color:#fff;font-weight:600}
 .feed-tile .tag{position:absolute;left:5px;top:5px;background:var(--chip-on);color:#111;font-size:11px;font-weight:700;border-radius:6px;padding:2px 6px}
 .feed-tile.empty-t{display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px}
 .feed-tile.sel{outline:3px solid var(--chip-on);outline-offset:-3px}
@@ -257,8 +264,9 @@ section[data-tab].on{display:block}
   <section data-tab="batch">
     <h2>Reel (short video)</h2>
     <div class="panel" style="padding:12px 14px">
-      <div class="hint" style="margin-top:0">9:16 video of the current scene. Keep the app open while it records.</div>
+      <div class="hint" style="margin-top:0">A short video of your art or scene. Keep the app open while it records (it takes as long as the video).</div>
       <div class="row"><label>Motion</label><div class="chips" id="reelMotionChips"></div></div>
+      <div class="row"><label>Size</label><div class="chips" id="reelSizeChips"></div></div>
       <div class="row"><label>Length</label><div class="chips" id="reelLenChips"></div></div>
       <canvas id="reelPrev" width="10" height="10" style="display:block;width:38%;margin:8px auto 0;border-radius:8px;background:#000"></canvas>
       <button class="btn secondary" id="reelBtn" style="width:100%;margin-top:10px">Make Reel</button>
@@ -309,9 +317,11 @@ section[data-tab].on{display:block}
   <section data-tab="batch">
     <h2>Wallpaper pack</h2>
     <div class="panel" style="padding:12px 14px">
-      <div class="hint" style="margin-top:0">Turns the pieces you pick into clean wallpapers (no signature) in each size below, all in one zip, ready to upload to Gumroad.</div>
+      <div class="hint" style="margin-top:0">Turns the pieces you pick into clean wallpapers (no signature) in each size below, all in one zip, ready to upload to Gumroad. Shop images adds a cover and a square thumbnail showing your wallpapers on phones.</div>
       <div class="row"><label>Sizes</label><div class="chips" id="wpSizeChips"></div></div>
       <div class="row"><label>Crop from</label><div class="chips" id="wpCropChips"></div></div>
+      <div class="row"><label>Shop images</label><div class="chips" id="wpCoverChips"></div></div>
+      <div class="row"><label>Pack name</label><input type="text" id="wpTitle" placeholder="Nowhingness wallpapers" maxlength="40"></div>
       <button class="btn secondary" id="wpBtn" style="width:100%;margin-top:8px">Pick pieces for a wallpaper pack</button>
       <div class="hint" id="wpNote" style="margin-bottom:0"></div>
     </div>
@@ -325,9 +335,12 @@ section[data-tab].on{display:block}
       <button class="chip" id="feedAdd">＋ Add my recent posts</button>
       <button class="chip" id="feedPosted" disabled>✓ I posted this one</button>
     </div>
-    <p class="hint">Add your last posts, newest first. Tap a tile to move or remove it.</p>
+    <p class="hint">Add your last posts, newest first. Tap a tile to move it, remove it or log how it did.</p>
+    <div id="feedStats"></div>
+    <h2>What works</h2>
+    <div class="panel" style="padding:12px 14px" id="feedSummary"></div>
   </section>
-  <section><p class="hint foot">Everything stays on this device. Version 57</p></section>
+  <section><p class="hint foot">Everything stays on this device. Version 58</p></section>
 </div>
 </main>
 
@@ -367,7 +380,7 @@ const SCENES = [
   ['gallery','Gallery'],['poster','Taped poster'],['desk','Desk print'],['tablet','Tablet'],['laptop','Laptop'],['monitor','Desktop monitor'],['shirt','T-shirt'],['mug','Mug'],['tote','Tote bag'],['case','Phone case'],['clean','Clean border']
 ];
 const DEFAULTS = {scene:'frame',format:'ig45',wall:'auto',frame:'black',border:'auto',garment:'auto',quality:'hi',tilt:true,
-  title:'',blend:0.3,subject:'auto',batchMode:'carousel',capPlat:'ig',capStyle:'glitch',capApp:'Glitchlab',capMood:'',capCta:'save',capTagPlace:'caption',capAbout:'on',artSize:1,fillScreen:true,reelMotion:'artzoom',reelLen:'9',screenUI:'none',uiIcons:'glass',uiInk:'auto',sig:true,sigText:'Nowhingness',sigStyle:'caps',sigPos:'br',zoom:2.5,focus:{x:.5,y:.5},pan:{x:.5,y:.5}};
+  title:'',blend:0.3,subject:'auto',batchMode:'carousel',capPlat:'ig',capStyle:'glitch',capApp:'Glitchlab',capMood:'',capCta:'save',capTagPlace:'caption',capAbout:'on',artSize:1,fillScreen:true,reelMotion:'artzoom',reelLen:'20',reelSize:'11',screenUI:'none',uiIcons:'glass',uiInk:'auto',sig:true,sigText:'Nowhingness',sigStyle:'caps',sigPos:'br',zoom:2.5,focus:{x:.5,y:.5},pan:{x:.5,y:.5}};
 let state = Object.assign({}, DEFAULTS);
 try{ const s = JSON.parse(localStorage.getItem('nw-mockup-settings')||'null'); if(s) Object.assign(state, s, {focus:{x:.5,y:.5},pan:{x:.5,y:.5}}); }catch(e){}
 function persist(){ try{ const {focus, pan, ...rest} = state; localStorage.setItem('nw-mockup-settings', JSON.stringify(rest)); }catch(e){} }
@@ -1791,6 +1804,9 @@ function wpSizeChips(){ const el=$('wpSizeChips'); el.innerHTML='';
   for(const [k,l] of WP_SIZES){ const b=document.createElement('button'); b.className='chip'; b.textContent=l; b.setAttribute('aria-pressed',state.wpSizes.includes(k));
     b.onclick=()=>{ const on=state.wpSizes.includes(k); if(on&&state.wpSizes.length===1) return toast('Keep at least one size');
       state.wpSizes=on?state.wpSizes.filter(x=>x!==k):[...state.wpSizes,k]; persist(); wpSizeChips(); }; el.appendChild(b); } }
+if(!state.wpCover) state.wpCover='on';
+chips($('wpCoverChips'),[['on','Yes'],['off','No']],'wpCover');
+$('wpTitle').value=state.wpTitle||''; $('wpTitle').oninput=e=>{ state.wpTitle=e.target.value; persist(); };
 wpSizeChips(); chips($('wpCropChips'),[['centre','Centre'],['busy','Busiest part'],['top','Top'],['bottom','Bottom']],'wpCrop');
 const CRC_T=(()=>{ const t=new Uint32Array(256); for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c=c&1?0xEDB88320^(c>>>1):c>>>1; t[n]=c>>>0; } return t; })();
 function crc32(u8){ let c=0xFFFFFFFF; for(let i=0;i<u8.length;i++) c=CRC_T[(c^u8[i])&255]^(c>>>8); return (c^0xFFFFFFFF)>>>0; }
@@ -1813,10 +1829,37 @@ function wallpaper(img,W,H,mode){
   const sx=Math.max(0,Math.min(iw-sw,fx*iw-sw/2)), sy=mode==='top'?0:mode==='bottom'?ih-sh:Math.max(0,Math.min(ih-sh,fy*ih-sh/2));
   g.drawImage(img,sx,sy,sw,sh,0,0,W,H); return {c,up:k};
 }
+/* Listing images for the shop page: the wallpapers shown on phones, fanned out on a soft backdrop */
+function avgColour(img){ const c=document.createElement('canvas'); c.width=c.height=16; const g=c.getContext('2d'); g.drawImage(img,0,0,16,16);
+  const d=g.getImageData(0,0,16,16).data; let r=0,gg=0,b=0; for(let i=0;i<d.length;i+=4){ r+=d[i]; gg+=d[i+1]; b+=d[i+2]; } const n=d.length/4; return [r/n,gg/n,b/n]; }
+function packCover(walls,W,H,count){
+  const c=document.createElement('canvas'); c.width=W; c.height=H; const g=c.getContext('2d'); g.imageSmoothingQuality='high';
+  const avg=walls.map(avgColour).reduce((a,v)=>a.map((x,i)=>x+v[i]/walls.length),[0,0,0]);
+  const dark=avg.map(v=>Math.round(v*0.22+8)), mid=avg.map(v=>Math.round(v*0.45+20));
+  const bg=g.createRadialGradient(W/2,H*0.45,0,W/2,H*0.45,Math.max(W,H)*0.75);
+  bg.addColorStop(0,`rgb(${mid})`); bg.addColorStop(1,`rgb(${dark})`); g.fillStyle=bg; g.fillRect(0,0,W,H);
+  const shown=walls.slice(0,5), n=shown.length, ph=H*(W>H?0.66:0.6), pw=ph*0.46, cy=H*(W>H?0.43:0.44);
+  const spread=Math.min(pw*1.02,(W*0.9-pw)/Math.max(1,n-1));
+  const order=[...shown.keys()].sort((a,b)=>Math.abs(b-(n-1)/2)-Math.abs(a-(n-1)/2));   // outer phones first, middle one on top
+  for(const i of order){ const off=i-(n-1)/2, x=W/2+off*spread, ang=off*0.09, y=cy+Math.abs(off)*ph*0.04;
+    g.save(); g.translate(x,y); g.rotate(ang);
+    g.shadowColor='rgba(0,0,0,.45)'; g.shadowBlur=pw*0.18; g.shadowOffsetY=pw*0.06;
+    const r=pw*0.13, b=pw*0.035; g.fillStyle='#0b0b0d'; rrect(g,-pw/2,-ph/2,pw,ph,r); g.fill(); g.shadowColor='transparent';
+    g.save(); rrect(g,-pw/2+b,-ph/2+b,pw-2*b,ph-2*b,r-b); g.clip();
+    const img=shown[i], iw=img.naturalWidth||img.width, ih=img.naturalHeight||img.height, k=Math.max((pw-2*b)/iw,(ph-2*b)/ih);
+    g.drawImage(img,-iw*k/2,-ih*k/2,iw*k,ih*k);
+    g.fillStyle='#000'; g.beginPath(); g.arc(0,-ph/2+b+pw*0.06,pw*0.022,0,Math.PI*2); g.fill(); g.restore();
+    g.strokeStyle='rgba(255,255,255,.18)'; g.lineWidth=Math.max(1,pw*0.006); rrect(g,-pw/2,-ph/2,pw,ph,r); g.stroke(); g.restore(); }
+  const fs=H*(W>H?0.06:0.05); g.textAlign='center'; g.textBaseline='middle'; g.fillStyle='rgba(255,255,255,.95)';
+  g.font=`600 ${fs}px system-ui, -apple-system, sans-serif`; g.fillText(state.wpTitle||'Nowhingness wallpapers',W/2,H-fs*1.9);
+  g.font=`400 ${fs*0.5}px system-ui, -apple-system, sans-serif`; g.fillStyle='rgba(255,255,255,.7)';
+  g.fillText(`${count} phone wallpaper${count>1?'s':''} · Android & iPhone sizes`,W/2,H-fs*0.9);
+  return c;
+}
 $('wpBtn').onclick=()=>$('wpFile').click();
 $('wpFile').onchange=async e=>{
   const list=[...e.target.files]; e.target.value=''; if(!list.length) return;
-  const sizes=WP_SIZES.filter(z=>state.wpSizes.includes(z[0])), out=[]; let soft=0;
+  const sizes=WP_SIZES.filter(z=>state.wpSizes.includes(z[0])), out=[], covers=[]; let soft=0;
   busy(true);
   try{
     for(let n=0;n<list.length;n++){
@@ -1824,11 +1867,15 @@ $('wpFile').onchange=async e=>{
       for(const [,,W,H] of sizes){ $('busyText').textContent=`Wallpaper ${out.length+1} of ${list.length*sizes.length}…`; await new Promise(r=>setTimeout(r,10));
         const {c,up}=wallpaper(img,W,H,state.wpCrop); if(up>1.5) soft++;
         out.push({name:`nowhingness-${base}/${base}-${W}x${H}.jpg`,blob:await toBlob(c)}); }
+      if(state.wpCover!=='off' && covers.length<5) covers.push(wallpaper(img,540,1200,state.wpCrop).c);
     }
+    if(covers.length){ $('busyText').textContent='Making the shop images…'; await new Promise(r=>setTimeout(r,10));
+      out.push({name:'shop-images/cover-1280x720.jpg',blob:await toBlob(packCover(covers,1280,720,list.length))});
+      out.push({name:'shop-images/thumbnail-1200x1200.jpg',blob:await toBlob(packCover(covers,1200,1200,list.length))}); }
     $('busyText').textContent='Packing the zip…'; await new Promise(r=>setTimeout(r,10));
     const zip=await makeZip(out), a=document.createElement('a'); a.href=URL.createObjectURL(zip);
     a.download=`nowhingness-wallpapers-${list.length}-pieces.zip`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),60000);
-    $('wpNote').textContent=`Made ${out.length} wallpapers (${(zip.size/1e6).toFixed(1)} MB).`+(soft?` ${soft} had to be enlarged more than 1.5×, so they may look soft: use bigger exports for those.`:'');
+    $('wpNote').textContent=`Made ${out.length-(covers.length?2:0)} wallpapers${covers.length?' plus a cover and thumbnail for your shop page (in shop-images)':''} (${(zip.size/1e6).toFixed(1)} MB).`+(soft?` ${soft} had to be enlarged more than 1.5×, so they may look soft: use bigger exports for those.`:'');
     toast('Wallpaper pack saved');
   }catch(err){ console.error(err); toast('One of the pieces could not be opened'); }
   busy(false); $('busyText').textContent='Rendering…';
@@ -1891,8 +1938,10 @@ function showBatch(results){
 }
 /* ---------- Reel: short 9:16 video made from the scene, full piece and close-up ---------- */
 const REEL={W:1080,H:1920,fps:30};
+const REEL_SIZES={'916':[1080,1920,'story'],'11':[1080,1080,'ig11'],'45':[1080,1350,'ig45']};
+function reelDims(){ const d=REEL_SIZES[state.reelSize]||REEL_SIZES['916']; REEL.W=d[0]; REEL.H=d[1]; return d[2]; }
 function reelShots(){
-  const sc=state.scene==='clean'||state.scene==='detail'?'frame':state.scene, mk=n=>render(document.createElement('canvas'),n,'story',2880);
+  const sc=state.scene==='clean'||state.scene==='detail'?'frame':state.scene, fmt=reelDims(), mk=n=>render(document.createElement('canvas'),n,fmt,2880);
   if(/^art/.test(state.reelMotion)) return [mk('full')];
   return state.reelMotion==='story'?[mk('full'),mk(sc),mk('detail')]:[mk(sc)];
 }
@@ -1917,8 +1966,8 @@ let reelPrevJob=0;
 function reelPreview(){
   const c=$('reelPrev'); if(!c||!ART) return; const job=++reelPrevJob;
   setTimeout(()=>{ if(job!==reelPrevJob) return; const keep=PREVIEW; PREVIEW=true;
-    const shots=reelShots().map(s=>{ const k=document.createElement('canvas'); k.width=270; k.height=480; k.getContext('2d').drawImage(s,0,0,270,480); return k; }); PREVIEW=keep;
-    c.width=270; c.height=480; const g=c.getContext('2d'), t0=performance.now(), L=(+state.reelLen||9)*1000;
+    const shots=reelShots().map(s=>{ const k=document.createElement('canvas'); k.width=270; k.height=Math.round(270*REEL.H/REEL.W); k.getContext('2d').drawImage(s,0,0,k.width,k.height); return k; }); PREVIEW=keep;
+    const PW=270, PH=Math.round(270*REEL.H/REEL.W); c.width=PW; c.height=PH; const g=c.getContext('2d'), t0=performance.now(), L=(+state.reelLen||9)*1000;
     const tick=now=>{ if(job!==reelPrevJob) return; const sc=270/REEL.W; g.setTransform(sc,0,0,sc,0,0); reelFrame(g,shots,((now-t0)%L)/L); g.setTransform(1,0,0,1,0,0); requestAnimationFrame(tick); };
     // preview shots are small, so scale the drawing down instead of the shots up
     requestAnimationFrame(tick); },300);
@@ -1927,7 +1976,7 @@ function reelType(){ if(!window.MediaRecorder) return null;
   for(const m of ['video/mp4;codecs=avc1.640028','video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm']) if(MediaRecorder.isTypeSupported(m)) return m; return null; }
 let reelStop=false;
 async function makeReel(){
-  if(!ART) return; const type=reelType();
+  if(!ART) return; const type=reelType(); reelDims();
   const cv=document.createElement('canvas'); cv.width=REEL.W; cv.height=REEL.H;
   if(!type||!cv.captureStream){ toast('This browser can’t record video. Try Chrome.',3500); return; }
   $('busyText').textContent='Preparing…'; busy(true); $('busyCancel').hidden=false; reelStop=false; $('busyCancel').onclick=()=>{ reelStop=true; };
@@ -1949,7 +1998,8 @@ async function makeReel(){
 }
 $('reelBtn').onclick=makeReel;
 chips($('reelMotionChips'),[['artzoom','Art: slow zoom'],['artspin','Art: slow turn'],['story','Art → scene → close-up'],['zoom','Scene: slow zoom'],['pan','Scene: slow pan']],'reelMotion');
-chips($('reelLenChips'),[['6','6 s'],['9','9 s'],['12','12 s']],'reelLen');
+chips($('reelLenChips'),[['6','6 s'],['9','9 s'],['12','12 s'],['20','20 s'],['30','30 s']],'reelLen');
+chips($('reelSizeChips'),[['11','Square 1:1'],['45','Portrait 4:5'],['916','Reel 9:16']],'reelSize');
 function carouselJobs(sc){ sc=sc||(state.scene==='clean'?'frame':state.scene); return [['full','1-art'],[sc,'2-scene'],...(state.carDetail===false?[]:[['detail','3-closeup']])]; }
 $('saveCarousel').onclick=()=>exportSet(carouselJobs());
 $('carDetail').checked=state.carDetail!==false; $('carDetail').onchange=e=>{ state.carDetail=e.target.checked; persist(); refresh(); };
@@ -2457,11 +2507,45 @@ async function feedRender(){
       let arm=0; const del=mk('✕','Remove',async()=>{ if(Date.now()-arm>2500){ arm=Date.now(); del.textContent='Sure?'; return; } await feedDel(p.id); feedSel=null; feedRender(); toast('Removed from the grid'); });
       mk('▶','Move later',()=>swap(i+1));
       t.appendChild(tools);
-    }
+    } else if(p.stats&&p.stats.likes!=null){ const tg=document.createElement('span'); tg.className='tag stat'; tg.textContent='♥ '+(p.stats.likes||0); t.appendChild(tg); }
     g.appendChild(t);
   });
+  feedStatsForm(posts.find(p=>p.id===feedSel)); feedSummary(posts);
   const shown=1+Math.min(11,posts.length), total=Math.max(9,Math.ceil(shown/3)*3);
   for(let k=shown;k<total;k++){ const e=document.createElement('div'); e.className='feed-tile empty-t'; e.textContent=(k===1)?'Your posts':''; g.appendChild(e); }
+}
+/* Post tracker: numbers typed in by hand from Instagram's insights, kept on this device */
+const STAT_KEYS=[['likes','Likes'],['saves','Saves'],['shares','Shares'],['follows','Follows']];
+const POST_TYPES=[['carousel','Carousel'],['reel','Reel'],['single','Single image']];
+function postScore(st){ return (st.likes||0)+2*(st.saves||0)+2*(st.shares||0)+5*(st.follows||0); }
+function feedStatsForm(p){
+  const box=$('feedStats'); box.innerHTML=''; if(!p) return;
+  const st=Object.assign({type:p.type||'carousel'},p.stats||{});
+  const pn=document.createElement('div'); pn.className='panel'; pn.style.padding='12px 14px';
+  pn.innerHTML=`<div class="row"><label>How did it do?</label></div><div class="chips" id="statType"></div><div class="stat-grid"></div>
+    <div class="row"><label>Note</label><input type="text" id="statNote" maxlength="60" placeholder="e.g. posted 8 pm, ring piece"></div>
+    <button class="btn secondary" id="statSave" style="width:100%;margin-top:8px">Save numbers</button>`;
+  box.appendChild(pn);
+  const tc=pn.querySelector('#statType'); POST_TYPES.forEach(([k,l])=>{ const b=document.createElement('button'); b.className='chip'; b.textContent=l; b.setAttribute('aria-pressed',st.type===k); b.onclick=()=>{ st.type=k; tc.querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed',x===b)); }; tc.appendChild(b); });
+  const gr=pn.querySelector('.stat-grid'); STAT_KEYS.forEach(([k,l])=>{ const w=document.createElement('label'); w.innerHTML=`<span>${l}</span><input type="number" min="0" inputmode="numeric" data-k="${k}" value="${st[k]??''}">`; gr.appendChild(w); });
+  pn.querySelector('#statNote').value=p.note||'';
+  pn.querySelector('#statSave').onclick=async()=>{ const o={}; gr.querySelectorAll('input').forEach(i=>{ if(i.value!=='') o[i.dataset.k]=Math.max(0,parseInt(i.value,10)||0); });
+    p.stats=o; p.type=st.type; p.note=pn.querySelector('#statNote').value.trim(); await feedPut([p]); toast('Saved'); feedRender(); };
+}
+function feedSummary(posts){
+  const box=$('feedSummary'); if(!box) return; const done=posts.filter(p=>p.stats&&Object.keys(p.stats).length);
+  if(done.length<2){ box.innerHTML=`<p class="hint" style="margin:0">Log the numbers for at least two posts (tap a post, then fill in Likes, Saves, Shares and Follows from Instagram's insights). This box then shows which posts and which kinds of post do best.</p>`; return; }
+  const best=[...done].sort((a,b)=>postScore(b.stats)-postScore(a.stats)).slice(0,3);
+  const byType={}; done.forEach(p=>{ const t=p.type||'carousel'; (byType[t]=byType[t]||[]).push(postScore(p.stats)); });
+  const fol=done.reduce((n,p)=>n+(p.stats.follows||0),0);
+  const rows=Object.entries(byType).map(([t,v])=>[POST_TYPES.find(x=>x[0]===t)[1],v.reduce((a,b)=>a+b,0)/v.length,v.length]).sort((a,b)=>b[1]-a[1]);
+  box.innerHTML=`<div class="best-row"></div>
+    <p class="hint" style="margin:8px 0 4px">Average score by kind of post (likes + 2× saves + 2× shares + 5× follows):</p>
+    ${rows.map(([l,a,n])=>`<div class="row"><label>${l} <span class="hint">(${n})</span></label><b>${a.toFixed(0)}</b></div>`).join('')}
+    <p class="hint" style="margin:6px 0 0">${fol} new follower${fol===1?'':'s'} logged from ${done.length} posts.${rows.length>1&&rows[0][2]>1?` ${rows[0][0]}s are doing best so far.`:''}</p>`;
+  const br=box.querySelector('.best-row');
+  best.forEach((p,i)=>{ const f=document.createElement('figure'); const im=new Image(); const u=URL.createObjectURL(p.blob); feedUrls.push(u); im.src=u; im.alt='';
+    const cap=document.createElement('figcaption'); cap.textContent=`${i+1}. score ${postScore(p.stats)}`+(p.note?` · ${p.note}`:''); f.append(im,cap); br.appendChild(f); });
 }
 $('feedAdd').onclick=()=>$('feedFile').click();
 $('feedFile').onchange=async e=>{
@@ -2479,7 +2563,7 @@ $('feedFile').onchange=async e=>{
 $('feedPosted').onclick=async()=>{
   if(!ART) return;
   const c=render(document.createElement('canvas'),state.feedCover==='clean'?'clean':state.scene,state.format,900);
-  const blob=await feedThumb(c,c.width,c.height); await feedPut([{id:'p'+Date.now(),order:Date.now(),blob}]);
+  const blob=await feedThumb(c,c.width,c.height); await feedPut([{id:'p'+Date.now(),order:Date.now(),blob,type:'carousel',title:state.title||''}]);
   toast('Added to the top of your grid'); feedRender();
 };
 /* ---------- AI titles with Google Gemini (optional, user's own free key, stored only on this device) ---------- */
