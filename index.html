@@ -219,6 +219,9 @@ section[data-tab].on{display:block}
     <div class="panel">
       <div class="row"><label>Art size</label><input type="range" id="artSize" min="0.7" max="1.25" step="0.01"></div>
       <div class="row" data-for="poster,desk,laptop"><label>Wall / desk</label><div class="chips" id="wallChips"></div></div>
+      <div class="row" data-for="garment"><label>Garment photo</label><div class="chips"><button class="chip" id="pickGarm">Pick photo</button><button class="chip" id="resetQuadG">Reset corners</button></div></div>
+      <div class="row" data-for="garment"><label>Fabric folds on print</label><input type="range" id="garmFold" min="0" max="1" step="0.01"></div>
+      <div class="row" data-for="garment"><label>Art background</label><div class="chips" id="printBgChipsG"></div></div>
       <div class="row" data-for="custom"><label>Room photo</label><div class="chips"><button class="chip" id="pickBg">Pick photo</button><button class="chip" id="resetQuad">Reset corners</button></div></div>
       <div class="row" data-for="custom"><label>Photo light on art</label><input type="range" id="blend" min="0" max="0.8" step="0.01"></div>
       <div class="row" data-for="frame,gallery,dark,custom"><label>Frame</label><div class="chips" id="frameChips"></div></div>
@@ -344,7 +347,7 @@ section[data-tab].on{display:block}
     <h2>What works</h2>
     <div class="panel" style="padding:12px 14px" id="feedSummary"></div>
   </section>
-  <section><p class="hint foot">Everything stays on this device. Version 60</p></section>
+  <section><p class="hint foot">Everything stays on this device. Version 61</p></section>
 </div>
 </main>
 
@@ -366,6 +369,7 @@ section[data-tab].on{display:block}
 <div class="toast" id="toast"></div>
 <input type="file" id="file" accept="image/*" hidden>
 <input type="file" id="bgFile" accept="image/*" hidden>
+<input type="file" id="garmFile" accept="image/*" hidden>
 <input type="file" id="batchFile" accept="image/*" multiple hidden>
 <input type="file" id="wpFile" accept="image/*" multiple hidden>
 <input type="file" id="feedFile" accept="image/*" multiple hidden>
@@ -380,7 +384,7 @@ const FORMATS = {
   x169:  {w:1600,h:900, label:'Twitter / X 16:9'}
 };
 const SCENES = [
-  ['custom','My photo'],['frame','Framed on wall'],['dark','Dark room glow'],['phone','Phone screen'],['galaxy','Galaxy Ultra'],
+  ['custom','My photo'],['garment','My garment photo'],['frame','Framed on wall'],['dark','Dark room glow'],['phone','Phone screen'],['galaxy','Galaxy Ultra'],
   ['gallery','Gallery'],['poster','Taped poster'],['desk','Desk print'],['tablet','Tablet'],['laptop','Laptop'],['monitor','Desktop monitor'],['shirt','T-shirt'],['hoodie','Hoodie'],['mug','Mug'],['tote','Tote bag'],['case','Phone case'],['clean','Clean border']
 ];
 const DEFAULTS = {scene:'frame',format:'ig45',wall:'auto',frame:'black',border:'auto',garment:'auto',quality:'hi',tilt:true,
@@ -967,7 +971,8 @@ function prodCompose(kind,col){
   let Al=null;
   if(cut){ const bg=edgeColour(); Al=new Uint8Array(AW*AH);
     for(let j=0,q=0;j<AW*AH;j++,q+=4){ const dr=A[q]-bg[0], dg=A[q+1]-bg[1], db=A[q+2]-bg[2], dd=Math.sqrt(dr*dr+dg*dg+db*db);
-      Al[j]=dd<=14?0:dd>=64?255:Math.round((dd-14)/50*255); } }
+      const al=dd<=14?0:dd>=64?1:(dd-14)/50; Al[j]=Math.round(al*255);
+      if(al>0&&al<1) for(let c=0;c<3;c++) A[q+c]=Math.max(0,Math.min(255,(A[q+c]-bg[c]*(1-al))/al)); } }
   for(let i=0,n=bw*bh;i<n;i++){
     const o=i*4, r=P[o], gg=P[o+1], b=P[o+2]; if(!(r|gg|b)) continue;
     const xy=place((((r<<4)|(gg>>4))-1)/4094, ((((gg&15)<<8)|b)-1)/4094), ax=xy[0], ay=xy[1];
@@ -1513,6 +1518,7 @@ const DRAW = {
     }
     signature(ctx,W,H,'rgba(255,255,255,.85)');
   },
+  garment(ctx,W,H){ garmentScene(ctx,W,H); },
   clean(ctx,W,H){
     const p=ART.pal, u=Math.min(W,H);
     const bg = state.border==='white'?[246,245,241]: state.border==='black'?[12,12,14]:
@@ -1545,8 +1551,11 @@ function edgeColour(){ if(ART._edge) return ART._edge; const c=ART.small, w=c.wi
 /* ---------- perspective for "My photo" ---------- */
 let BG=null, PREVIEW=false;
 const QUADS={};   // corners per size, stored as fractions of the canvas
+function quadKey(){ return (state.scene==='garment'?'g:':'')+state.format; }
 function getQuad(W,H){
-  const k=state.format;
+  const k=quadKey();
+  if(!QUADS[k] && state.scene==='garment'){ const b=garmentArtBox(), r=fit(b[2],b[3],W*0.26,H*0.26), x=(W-r.w)/2, y=H*0.4-r.h/2;
+    QUADS[k]=[[x,y],[x+r.w,y],[x+r.w,y+r.h],[x,y+r.h]].map(([a,b])=>[a/W,b/H]); }
   if(!QUADS[k]){ const r=fit(ART.w,ART.h,W*0.5,H*0.5), x=(W-r.w)/2, y=H*0.42-r.h/2;
     QUADS[k]=[[x,y],[x+r.w,y],[x+r.w,y+r.h],[x,y+r.h]].map(([a,b])=>[a/W,b/H]); }
   return QUADS[k].map(([a,b])=>[a*W,b*H]);
@@ -1587,6 +1596,78 @@ function tri(ctx,img,s0,s1,s2,d0,d1,d2,pad){
   ctx.transform(A,B,C,D,E,F); if(x1>x0&&y1>y0) ctx.drawImage(img,x0,y0,x1-x0,y1-y0,x0,y0,x1-x0,y1-y0); ctx.restore();
 }
 
+/* ---------- My garment photo: the art printed into a real photo of a tee, hoodie or bag ---------- */
+let GARM=null;
+function setGarment(img){ GARM={img,w:img.naturalWidth||img.width,h:img.naturalHeight||img.height}; for(const k in QUADS) if(k.startsWith('g:')) delete QUADS[k]; }
+function garmentArtBox(){ return printCut('garment')?artBounds():[0,0,ART.w,ART.h]; }
+// the art as it will be printed: background left off (like a real print), cropped to the artwork
+function garmentArt(){
+  const cut=printCut('garment'), b=garmentArtBox(), key=[ART.name,ART.w,cut,PREVIEW].join('|');
+  if(ART._garm&&ART._garm.key===key) return ART._garm.c;
+  const sc=Math.min(1,(PREVIEW?1000:2400)/Math.max(b[2],b[3])), w=Math.max(2,Math.round(b[2]*sc)), h=Math.max(2,Math.round(b[3]*sc));
+  const c=document.createElement('canvas'); c.width=w; c.height=h; const g=c.getContext('2d',{willReadFrequently:true}); g.imageSmoothingQuality='high'; g.drawImage(ART.img,b[0],b[1],b[2],b[3],0,0,w,h);
+  if(cut){ const bg=edgeColour(), im=g.getImageData(0,0,w,h), d=im.data;
+    for(let q=0;q<d.length;q+=4){ const dr=d[q]-bg[0], dg=d[q+1]-bg[1], db=d[q+2]-bg[2], dd=Math.sqrt(dr*dr+dg*dg+db*db); const al=dd<=14?0:dd>=64?1:(dd-14)/50; d[q+3]=Math.round(al*255);
+      if(al>0&&al<1) for(let c=0;c<3;c++) d[q+c]=Math.max(0,Math.min(255,(d[q+c]-bg[c]*(1-al))/al)); }   // take the background's tint out of soft edges, so no dark halo
+    g.putImageData(im,0,0); }
+  ART._garm={key,c}; return c;
+}
+// box blur of a float array (w*h), radius r, done with running sums in both directions
+function boxBlur(a,w,h,r){ const t=new Float32Array(a.length), o=new Float32Array(a.length);
+  for(let y=0;y<h;y++){ let s=0; const row=y*w; for(let x=-r;x<=r;x++) s+=a[row+Math.min(w-1,Math.max(0,x))];
+    for(let x=0;x<w;x++){ t[row+x]=s/(2*r+1); s+=a[row+Math.min(w-1,x+r+1)]-a[row+Math.max(0,x-r)]; } }
+  for(let x=0;x<w;x++){ let s=0; for(let y=-r;y<=r;y++) s+=t[Math.min(h-1,Math.max(0,y))*w+x];
+    for(let y=0;y<h;y++){ o[y*w+x]=s/(2*r+1); s+=t[Math.min(h-1,y+r+1)*w+x]-t[Math.max(0,y-r)*w+x]; } }
+  return o; }
+function garmentScene(ctx,W,H){
+  const u=Math.min(W,H);
+  if(!GARM){
+    ctx.fillStyle='#2a2a30'; ctx.fillRect(0,0,W,H); ctx.fillStyle='#bbb'; ctx.textAlign='center';
+    ctx.font=`600 ${u*0.045}px system-ui,sans-serif`; ctx.fillText('Tap "Pick photo" below',W/2,H*0.12);
+    ctx.font=`${u*0.032}px system-ui,sans-serif`; ctx.fillText('and choose a photo of a plain T-shirt,',W/2,H*0.12+u*0.06); ctx.fillText('hoodie or bag (a free mockup photo works)',W/2,H*0.12+u*0.105);
+  } else drawCover(ctx,GARM.img,GARM.w,GARM.h,0,0,W,H);
+  const q=getQuad(W,H), Hm=sq2quad(q), art=garmentArt();
+  // work in real pixels: the print is mixed with the photo pixel by pixel
+  const T=ctx.getTransform(), dq=q.map(([x,y])=>[T.a*x+T.c*y+T.e,T.b*x+T.d*y+T.f]), cw=ctx.canvas.width, ch=ctx.canvas.height;
+  const bx=Math.max(0,Math.floor(Math.min(...dq.map(p=>p[0])))-4), by=Math.max(0,Math.floor(Math.min(...dq.map(p=>p[1])))-4);
+  const bw=Math.min(cw,Math.ceil(Math.max(...dq.map(p=>p[0])))+4)-bx, bh=Math.min(ch,Math.ceil(Math.max(...dq.map(p=>p[1])))+4)-by;
+  if(bw<4||bh<4) return;
+  const L=document.createElement('canvas'); L.width=bw; L.height=bh; const lg=L.getContext('2d',{willReadFrequently:true}); lg.imageSmoothingQuality='high';
+  lg.setTransform(T.a,T.b,T.c,T.d,T.e-bx,T.f-by); const keepS=S; S=T.a;
+  warp(lg,art,art.width,art.height,Hm,PREVIEW?12:24); S=keepS;
+  const A=lg.getImageData(0,0,bw,bh), a=A.data, Gi=ctx.getImageData(bx,by,bw,bh), gd=Gi.data, n=bw*bh;
+  if(GARM){
+    // fabric light: the photo's brightness against its smoothed brightness gives folds, seams and knit texture
+    const lumA=new Float32Array(n); for(let i=0;i<n;i++){ const o=i*4; lumA[i]=0.2126*SRGB2LIN[gd[o]]+0.7152*SRGB2LIN[gd[o+1]]+0.0722*SRGB2LIN[gd[o+2]]+0.002; }
+    const r=Math.max(4,Math.round(Math.min(bw,bh)*0.16)), blur=boxBlur(lumA,bw,bh,r), fold=state.garmFold;
+    // average fabric tone under the print decides how ink sits: on dark cloth it is opaque, on light cloth it soaks in a little
+    let avg=0; for(let i=0;i<n;i+=7) avg+=blur[i]; avg/=Math.ceil(n/7); const light=avg>0.25;
+    const disp=fold*Math.max(1,Math.min(bw,bh)*0.006);
+    for(let y=0;y<bh;y++) for(let x=0;x<bw;x++){
+      const i=y*bw+x, o=i*4;
+      // nudge the print along the fold slopes, so lines bend with the cloth
+      const gx=(lumA[y*bw+Math.min(bw-1,x+1)]-lumA[y*bw+Math.max(0,x-1)])/(blur[i]+0.01), gy=(lumA[Math.min(bh-1,y+1)*bw+x]-lumA[Math.max(0,y-1)*bw+x])/(blur[i]+0.01);
+      const sx=Math.max(0,Math.min(bw-1,Math.round(x+gx*disp*4))), sy=Math.max(0,Math.min(bh-1,Math.round(y+gy*disp*4))), so=(sy*bw+sx)*4;
+      const al=a[so+3]/255; if(al<=0) continue;
+      let sh=lumA[i]/blur[i]; sh=1+(Math.max(0.3,Math.min(1.7,sh))-1)*(0.4+1.1*fold);   // folds and texture on the ink
+      const ink=light?0.93:0.97;
+      for(let c=0;c<3;c++){
+        const p=SRGB2LIN[a[so+c]]*sh, f=SRGB2LIN[gd[o+c]];
+        // on light fabric the ink also takes on a bit of the cloth underneath (multiply), which is what stops it looking pasted on
+        const v=light?p*(0.78+0.22*Math.min(1,f/(blur[i]+0.001)*1.0)):p;
+        const m=f+(v-f)*al*ink; gd[o+c]=LIN2SRGB[m<=0?0:m>=1?4096:(m*4096)|0];
+      }
+    }
+  } else {
+    for(let i=0;i<n;i++){ const o=i*4, al=a[o+3]/255; if(al<=0) continue; for(let c=0;c<3;c++) gd[o+c]=gd[o+c]+(a[o+c]-gd[o+c])*al; }
+  }
+  ctx.putImageData(Gi,bx,by);
+  if(PREVIEW){ ctx.save(); ctx.setLineDash([u*0.012,u*0.01]); ctx.strokeStyle='rgba(255,255,255,.9)'; ctx.lineWidth=u*0.004;
+    ctx.beginPath(); q.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y)); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
+    for(const [x,y] of q){ ctx.fillStyle='rgba(255,61,127,.95)'; ctx.beginPath(); ctx.arc(x,y,u*0.028,0,Math.PI*2); ctx.fill(); ctx.strokeStyle='#fff'; ctx.lineWidth=u*0.006; ctx.stroke(); }
+    ctx.restore(); }
+  signature(ctx,W,H,'rgba(255,255,255,.85)');
+}
 /* ---------- render ---------- */
 function render(canvas,scene,fmt,maxPx){
   const F=FORMATS[fmt], s=maxPx?Math.min(1,maxPx/Math.max(F.w,F.h)):(state.quality==='std'?1:2);
@@ -1630,8 +1711,8 @@ function refreshNow(){ {
     document.querySelectorAll('.row[data-for]').forEach(r=>{ r.style.display = r.dataset.for.split(',').includes(String(state.scene).startsWith('ff:')?'ff':state.scene)?'':'none'; });
     if(state.screenUI!=='home' && $('uiIconsRow')) $('uiIconsRow').style.display='none';
     if((!state.screenUI||state.screenUI==='none') && $('uiInkRow')) $('uiInkRow').style.display='none';
-    const canDrag = (isScreenScene(state.scene) && state.fillScreen) || state.scene==='custom';
-    $('dragHint').textContent = state.scene==='custom' ? 'Drag the pink corners onto the spot in your photo where the art should go.' : 'Drag the picture to choose which part fills the screen.';
+    const canDrag = (isScreenScene(state.scene) && state.fillScreen) || state.scene==='custom' || state.scene==='garment';
+    $('dragHint').textContent = state.scene==='garment' ? 'Drag the pink corners to where the print should sit on the garment.' : state.scene==='custom' ? 'Drag the pink corners onto the spot in your photo where the art should go.' : 'Drag the picture to choose which part fills the screen.';
     $('dragHint').hidden = !(ART && canDrag); $('preview').style.touchAction = canDrag?'none':'auto';
     if(!ART) return;
     const pw=document.querySelector('.preview-wrap'), F=FORMATS[state.format], dpr=Math.min(2,devicePixelRatio||1);
@@ -1670,7 +1751,7 @@ function drawFocus(){
 
 /* ---------- UI ---------- */
 const SCENE_CATS=[['wall','Wall art'],['devices','Devices'],['products','Products'],['mine','My photos']];
-function sceneCat(v){ v=String(v); if(v==='custom'||v.startsWith('ff:')) return 'mine';
+function sceneCat(v){ v=String(v); if(v==='custom'||v==='garment'||v.startsWith('ff:')) return 'mine';
   if(/^(phone|galaxy|tablet|laptop|monitor)$/.test(v)) return 'devices'; if(/^(shirt|hoodie|mug|tote|case)$/.test(v)) return 'products'; return 'wall'; }
 function applySceneCat(){
   const el=$('sceneChips'), bar=$('sceneCats'); if(!el||!bar) return;
@@ -1724,6 +1805,7 @@ chips($('screenUIChips'),[['none','Wallpaper only'],['lock','Lock screen'],['hom
 chips($('uiIconsChips'),[['vivid','Colourful'],['glass','Glass'],['solid','Solid'],['colour','From art'],['mono','Outline']],'uiIcons');
 chips($('uiInkChips'),[['auto','Auto'],['light','White'],['dark','Black']],'uiInk');
 chips($('printBgChips'),[['auto','Auto'],['cut','Leave it off'],['keep','Print it']],'printBg');
+chips($('printBgChipsG'),[['auto','Auto'],['cut','Leave it off'],['keep','Print it']],'printBg');
 chips($('garmentChips'),[['auto','Auto'],['white','White'],['black','Black'],['grey','Heather grey'],['navy','Navy'],['sand','Sand'],['sage','Sage'],['colour','From art']],'garment');
 chips($('sigStyleChips'),[['caps','CAPS'],['script','Script'],['mono','Mono']],'sigStyle');
 chips($('sigPosChips'),[['bl','Left'],['bc','Centre'],['br','Right']],'sigPos');
@@ -1746,20 +1828,30 @@ let corner=null;
 function logical(e){ const r=$('preview').getBoundingClientRect(), F=FORMATS[state.format];
   return [(e.clientX-r.left)/r.width*F.w, (e.clientY-r.top)/r.height*F.h, r.width/F.w]; }
 $('preview').addEventListener('pointerdown',e=>{
-  if(ART && state.scene==='custom'){ const F=FORMATS[state.format], [x,y,k]=logical(e), q=getQuad(F.w,F.h);
+  if(ART && (state.scene==='custom'||state.scene==='garment')){ const F=FORMATS[state.format], [x,y,k]=logical(e), q=getQuad(F.w,F.h);
     let best=-1, bd=1e9; q.forEach(([a,b],i)=>{ const d=Math.hypot(a-x,b-y); if(d<bd){bd=d;best=i;} });
     if(bd*k<60){ corner=best; $('preview').setPointerCapture(e.pointerId); } return; }
   if(!ART||!isScreenScene(state.scene)||!state.fillScreen) return;
   drag={x:e.clientX,y:e.clientY,px:state.pan.x,py:state.pan.y}; $('preview').setPointerCapture(e.pointerId); });
 $('preview').addEventListener('pointermove',e=>{
   if(corner!==null){ const F=FORMATS[state.format], [x,y]=logical(e);
-    QUADS[state.format][corner]=[Math.max(0,Math.min(1,x/F.w)),Math.max(0,Math.min(1,y/F.h))]; refresh(); return; }
+    QUADS[quadKey()][corner]=[Math.max(0,Math.min(1,x/F.w)),Math.max(0,Math.min(1,y/F.h))]; refresh(); return; }
   if(!drag) return; const r=$('preview').getBoundingClientRect();
   const cl=v=>Math.max(0,Math.min(1,v));
   state.pan={x:cl(drag.px-(e.clientX-drag.x)/r.width*1.6), y:cl(drag.py-(e.clientY-drag.y)/r.height*1.6)}; refresh(); });
 ['pointerup','pointercancel'].forEach(t=>$('preview').addEventListener(t,()=>{drag=null;corner=null;}));
 $('pickBg').onclick=()=>$('bgFile').click();
-$('resetQuad').onclick=()=>{ delete QUADS[state.format]; refresh(); };
+$('pickGarm').onclick=()=>$('garmFile').click();
+if(state.garmFold==null) state.garmFold=0.6;
+$('garmFold').value=state.garmFold; $('garmFold').oninput=e=>{ state.garmFold=+e.target.value; persist(); refresh(); };
+$('garmFile').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; busy(true);
+  try{ const img=await loadImage(f); setGarment(img); try{ const db=await ffOpenDB('NowhingnessGarment','kv'); db.transaction('kv','readwrite').objectStore('kv').put(f,'photo'); }catch(err){} if(!ART) toast('Now pick your art too'); refresh(); }
+  catch(err){ toast('Could not open that photo'); }
+  busy(false); e.target.value=''; };
+(async()=>{ try{ const db=await ffOpenDB('NowhingnessGarment','kv'); const f=await new Promise(r=>{ const q=db.transaction('kv').objectStore('kv').get('photo'); q.onsuccess=()=>r(q.result); q.onerror=()=>r(null); });
+  if(f){ setGarment(await loadImage(f)); refresh(); } }catch(err){} })();
+$('resetQuad').onclick=()=>{ delete QUADS[quadKey()]; refresh(); };
+$('resetQuadG').onclick=()=>{ delete QUADS[quadKey()]; refresh(); };
 $('blend').value=state.blend; $('blend').oninput=e=>{state.blend=+e.target.value;persist();refresh();};
 $('bgFile').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; busy(true);
   try{ const img=await loadImage(f); BG={img,w:img.naturalWidth,h:img.naturalHeight}; if(!ART) toast('Now pick your art too'); refresh(); }
