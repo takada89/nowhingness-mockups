@@ -220,6 +220,8 @@ section[data-tab].on{display:block}
       <div class="row"><label>Art size</label><input type="range" id="artSize" min="0.7" max="1.25" step="0.01"></div>
       <div class="row" data-for="poster,desk,laptop"><label>Wall / desk</label><div class="chips" id="wallChips"></div></div>
       <div class="row" data-for="garment"><label>Garment photo</label><div class="chips"><button class="chip" id="pickGarm">Pick photo</button><button class="chip" id="resetQuadG">Reset corners</button></div></div>
+      <div class="row" data-for="garment"><label>Print size</label><input type="range" id="garmSize" min="0.4" max="1.8" step="0.01"></div>
+      <div class="row" data-for="garment"><label>Wrap around body</label><input type="range" id="garmCurve" min="0" max="1" step="0.01"></div>
       <div class="row" data-for="garment"><label>Fabric folds on print</label><input type="range" id="garmFold" min="0" max="1" step="0.01"></div>
       <div class="row" data-for="garment"><label>Art background</label><div class="chips" id="printBgChipsG"></div></div>
       <div class="row" data-for="custom"><label>Room photo</label><div class="chips"><button class="chip" id="pickBg">Pick photo</button><button class="chip" id="resetQuad">Reset corners</button></div></div>
@@ -347,7 +349,7 @@ section[data-tab].on{display:block}
     <h2>What works</h2>
     <div class="panel" style="padding:12px 14px" id="feedSummary"></div>
   </section>
-  <section><p class="hint foot">Everything stays on this device. Version 61</p></section>
+  <section><p class="hint foot">Everything stays on this device. Version 62</p></section>
 </div>
 </main>
 
@@ -1551,6 +1553,8 @@ function edgeColour(){ if(ART._edge) return ART._edge; const c=ART.small, w=c.wi
 /* ---------- perspective for "My photo" ---------- */
 let BG=null, PREVIEW=false;
 const QUADS={};   // corners per size, stored as fractions of the canvas
+function garmQuad(W,H){ const q=getQuad(W,H), k=state.garmSize||1, cx=(q[0][0]+q[1][0]+q[2][0]+q[3][0])/4, cy=(q[0][1]+q[1][1]+q[2][1]+q[3][1])/4;
+  return q.map(([x,y])=>[cx+(x-cx)*k,cy+(y-cy)*k]); }
 function quadKey(){ return (state.scene==='garment'?'g:':'')+state.format; }
 function getQuad(W,H){
   const k=quadKey();
@@ -1626,7 +1630,9 @@ function garmentScene(ctx,W,H){
     ctx.font=`600 ${u*0.045}px system-ui,sans-serif`; ctx.fillText('Tap "Pick photo" below',W/2,H*0.12);
     ctx.font=`${u*0.032}px system-ui,sans-serif`; ctx.fillText('and choose a photo of a plain T-shirt,',W/2,H*0.12+u*0.06); ctx.fillText('hoodie or bag (a free mockup photo works)',W/2,H*0.12+u*0.105);
   } else drawCover(ctx,GARM.img,GARM.w,GARM.h,0,0,W,H);
-  const q=getQuad(W,H), Hm=sq2quad(q), art=garmentArt();
+  const q=garmQuad(W,H), H0=sq2quad(q), art=garmentArt();
+  // wrap around the body: the print bends round the chest like a cylinder, so its sides narrow and curve a little
+  const cv=state.garmCurve||0, th=cv*1.9, Hm=th<0.02?H0:(uu,vv)=>{ const a=(uu-0.5)*th, x=0.5+Math.sin(a)/(2*Math.sin(th/2)), bow=cv*0.03*(1-Math.cos(a))/(1-Math.cos(th/2)); return H0(x,vv+bow); };
   // work in real pixels: the print is mixed with the photo pixel by pixel
   const T=ctx.getTransform(), dq=q.map(([x,y])=>[T.a*x+T.c*y+T.e,T.b*x+T.d*y+T.f]), cw=ctx.canvas.width, ch=ctx.canvas.height;
   const bx=Math.max(0,Math.floor(Math.min(...dq.map(p=>p[0])))-4), by=Math.max(0,Math.floor(Math.min(...dq.map(p=>p[1])))-4);
@@ -1712,7 +1718,7 @@ function refreshNow(){ {
     if(state.screenUI!=='home' && $('uiIconsRow')) $('uiIconsRow').style.display='none';
     if((!state.screenUI||state.screenUI==='none') && $('uiInkRow')) $('uiInkRow').style.display='none';
     const canDrag = (isScreenScene(state.scene) && state.fillScreen) || state.scene==='custom' || state.scene==='garment';
-    $('dragHint').textContent = state.scene==='garment' ? 'Drag the pink corners to where the print should sit on the garment.' : state.scene==='custom' ? 'Drag the pink corners onto the spot in your photo where the art should go.' : 'Drag the picture to choose which part fills the screen.';
+    $('dragHint').textContent = state.scene==='garment' ? 'Drag the print to move it, or its pink corners to fit it. Use Print size and Wrap around body below.' : state.scene==='custom' ? 'Drag the pink corners onto the spot in your photo where the art should go.' : 'Drag the picture to choose which part fills the screen.';
     $('dragHint').hidden = !(ART && canDrag); $('preview').style.touchAction = canDrag?'none':'auto';
     if(!ART) return;
     const pw=document.querySelector('.preview-wrap'), F=FORMATS[state.format], dpr=Math.min(2,devicePixelRatio||1);
@@ -1824,25 +1830,37 @@ $('focusCanvas').addEventListener('pointermove',e=>{ if(ART && e.buttons) setFoc
 /* drag the preview to choose which part of the art fills a device screen */
 const DEVICES=['phone','galaxy','tablet','laptop','monitor'];
 let drag=null;
-let corner=null;
+let corner=null, moveQ=null;
 function logical(e){ const r=$('preview').getBoundingClientRect(), F=FORMATS[state.format];
   return [(e.clientX-r.left)/r.width*F.w, (e.clientY-r.top)/r.height*F.h, r.width/F.w]; }
 $('preview').addEventListener('pointerdown',e=>{
-  if(ART && (state.scene==='custom'||state.scene==='garment')){ const F=FORMATS[state.format], [x,y,k]=logical(e), q=getQuad(F.w,F.h);
+  if(ART && (state.scene==='custom'||state.scene==='garment')){ const F=FORMATS[state.format], [x,y,k]=logical(e), g=state.scene==='garment', q=g?garmQuad(F.w,F.h):getQuad(F.w,F.h);
     let best=-1, bd=1e9; q.forEach(([a,b],i)=>{ const d=Math.hypot(a-x,b-y); if(d<bd){bd=d;best=i;} });
-    if(bd*k<60){ corner=best; $('preview').setPointerCapture(e.pointerId); } return; }
+    const diag=Math.hypot(q[2][0]-q[0][0],q[2][1]-q[0][1]), inside=g&&inPoly([x,y],q);
+    if(bd*k<60 && !(inside && bd>diag*0.22)){ corner=best; $('preview').setPointerCapture(e.pointerId); return; }
+    if(inside){ moveQ={x,y,base:QUADS[quadKey()].map(p=>p.slice())}; $('preview').setPointerCapture(e.pointerId); }
+    return; }
   if(!ART||!isScreenScene(state.scene)||!state.fillScreen) return;
   drag={x:e.clientX,y:e.clientY,px:state.pan.x,py:state.pan.y}; $('preview').setPointerCapture(e.pointerId); });
 $('preview').addEventListener('pointermove',e=>{
+  if(moveQ){ const F=FORMATS[state.format], [x,y]=logical(e), dx=(x-moveQ.x)/F.w, dy=(y-moveQ.y)/F.h;
+    QUADS[quadKey()]=moveQ.base.map(([a,b])=>[a+dx,b+dy]); refresh(); return; }
   if(corner!==null){ const F=FORMATS[state.format], [x,y]=logical(e);
-    QUADS[quadKey()][corner]=[Math.max(0,Math.min(1,x/F.w)),Math.max(0,Math.min(1,y/F.h))]; refresh(); return; }
+    let px=x/F.w, py=y/F.h;
+    if(state.scene==='garment'){ // the handle sits on the scaled print: turn it back into the unscaled corner
+      const q=QUADS[quadKey()], cx=(q[0][0]+q[1][0]+q[2][0]+q[3][0])/4, cy=(q[0][1]+q[1][1]+q[2][1]+q[3][1])/4, k=state.garmSize||1; px=cx+(px-cx)/k; py=cy+(py-cy)/k; }
+    QUADS[quadKey()][corner]=[Math.max(-0.5,Math.min(1.5,px)),Math.max(-0.5,Math.min(1.5,py))]; refresh(); return; }
   if(!drag) return; const r=$('preview').getBoundingClientRect();
   const cl=v=>Math.max(0,Math.min(1,v));
   state.pan={x:cl(drag.px-(e.clientX-drag.x)/r.width*1.6), y:cl(drag.py-(e.clientY-drag.y)/r.height*1.6)}; refresh(); });
-['pointerup','pointercancel'].forEach(t=>$('preview').addEventListener(t,()=>{drag=null;corner=null;}));
+['pointerup','pointercancel'].forEach(t=>$('preview').addEventListener(t,()=>{drag=null;corner=null;moveQ=null;}));
+function inPoly([x,y],q){ let c=false; for(let i=0,j=q.length-1;i<q.length;j=i++){ const [xi,yi]=q[i],[xj,yj]=q[j]; if((yi>y)!=(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi) c=!c; } return c; }
 $('pickBg').onclick=()=>$('bgFile').click();
 $('pickGarm').onclick=()=>$('garmFile').click();
 if(state.garmFold==null) state.garmFold=0.6;
+if(state.garmSize==null) state.garmSize=1; if(state.garmCurve==null) state.garmCurve=0.35;
+$('garmSize').value=state.garmSize; $('garmSize').oninput=e=>{ state.garmSize=+e.target.value; persist(); refresh(); };
+$('garmCurve').value=state.garmCurve; $('garmCurve').oninput=e=>{ state.garmCurve=+e.target.value; persist(); refresh(); };
 $('garmFold').value=state.garmFold; $('garmFold').oninput=e=>{ state.garmFold=+e.target.value; persist(); refresh(); };
 $('garmFile').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; busy(true);
   try{ const img=await loadImage(f); setGarment(img); try{ const db=await ffOpenDB('NowhingnessGarment','kv'); db.transaction('kv','readwrite').objectStore('kv').put(f,'photo'); }catch(err){} if(!ART) toast('Now pick your art too'); refresh(); }
