@@ -52,6 +52,9 @@ input[type=text]{background:var(--chip);border:0;border-radius:10px;color:var(--
 input[type=range]{width:55%;accent-color:#e8e8ee}
 .switch{position:relative;width:46px;height:28px;flex:0 0 auto}
 .switch input{opacity:0;width:0;height:0}
+button,.chip,.btn{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.chip,.btn,.tabs button{transition:transform .08s ease,background-color .12s ease}
+.chip:active,.btn:active,.tabs button:active{transform:scale(.96)}
 .switch span{position:absolute;inset:0;background:var(--chip);border-radius:999px;transition:.2s}
 .switch span:before{content:"";position:absolute;width:22px;height:22px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
 .switch input:checked+span{background:#e8e8ee}
@@ -220,7 +223,7 @@ section[data-tab].on{display:block}
       <div class="row" data-for="custom"><label>Photo light on art</label><input type="range" id="blend" min="0" max="0.8" step="0.01"></div>
       <div class="row" data-for="frame,gallery,dark,custom"><label>Frame</label><div class="chips" id="frameChips"></div></div>
       <div class="row" data-for="clean"><label>Border colour</label><div class="chips" id="borderChips"></div></div>
-      <div class="row" data-for="shirt,mug,tote,case"><label>Product colour</label><div class="chips" id="garmentChips"></div></div>
+      <div class="row" data-for="shirt,hoodie,mug,tote,case"><label>Product colour</label><div class="chips" id="garmentChips"></div></div>
       <div class="row" data-for="ff"><label>This photo scene</label><div class="chips"><button class="chip" id="ffEdit">Edit corners &amp; hands</button><button class="chip" id="ffDelete">Delete</button></div></div>
       <div class="row" data-for="phone,galaxy,tablet,laptop,monitor,ff"><label>Fill the screen <small class="sub">crops art</small></label><label class="switch"><input type="checkbox" id="fill"><span></span></label></div>
       <div class="row" data-for="phone,galaxy,tablet"><label>Tilt device</label><label class="switch"><input type="checkbox" id="tilt"><span></span></label></div>
@@ -340,7 +343,7 @@ section[data-tab].on{display:block}
     <h2>What works</h2>
     <div class="panel" style="padding:12px 14px" id="feedSummary"></div>
   </section>
-  <section><p class="hint foot">Everything stays on this device. Version 58</p></section>
+  <section><p class="hint foot">Everything stays on this device. Version 59</p></section>
 </div>
 </main>
 
@@ -377,7 +380,7 @@ const FORMATS = {
 };
 const SCENES = [
   ['custom','My photo'],['frame','Framed on wall'],['dark','Dark room glow'],['phone','Phone screen'],['galaxy','Galaxy Ultra'],
-  ['gallery','Gallery'],['poster','Taped poster'],['desk','Desk print'],['tablet','Tablet'],['laptop','Laptop'],['monitor','Desktop monitor'],['shirt','T-shirt'],['mug','Mug'],['tote','Tote bag'],['case','Phone case'],['clean','Clean border']
+  ['gallery','Gallery'],['poster','Taped poster'],['desk','Desk print'],['tablet','Tablet'],['laptop','Laptop'],['monitor','Desktop monitor'],['shirt','T-shirt'],['hoodie','Hoodie'],['mug','Mug'],['tote','Tote bag'],['case','Phone case'],['clean','Clean border']
 ];
 const DEFAULTS = {scene:'frame',format:'ig45',wall:'auto',frame:'black',border:'auto',garment:'auto',quality:'hi',tilt:true,
   title:'',blend:0.3,subject:'auto',batchMode:'carousel',capPlat:'ig',capStyle:'glitch',capApp:'Glitchlab',capMood:'',capCta:'save',capTagPlace:'caption',capAbout:'on',artSize:1,fillScreen:true,reelMotion:'artzoom',reelLen:'20',reelSize:'11',screenUI:'none',uiIcons:'glass',uiInk:'auto',sig:true,sigText:'Nowhingness',sigStyle:'caps',sigPos:'br',zoom:2.5,focus:{x:.5,y:.5},pan:{x:.5,y:.5}};
@@ -939,6 +942,8 @@ function prodPlace(kind,k,aw,ah){
     return (u,v)=>[((u*2*Math.PI-Math.PI-thc)*R)/w+0.5, 0.5-(v*0.1-zc)/h]; }
   if(kind==='shirt'){ let w=0.27*k, h=w*ah/aw; if(h>0.35*k){ h=0.35*k; w=h*aw/ah; } const top=0.63;
     return (u,v)=>[(u*0.84-0.42)/w+0.5, (top-v*0.84)/h]; }
+  if(kind==='hoodie'){ let w=0.25*k, h=w*ah/aw; if(h>0.27*k){ h=0.27*k; w=h*aw/ah; } const top=0.645;   // chest, above the pocket
+    return (u,v)=>[(u*0.84-0.42)/w+0.5, (top-v*0.84)/h]; }
   const BW=0.38, BH=0.42, zc=-0.185; let w=0.28*k, h=w*ah/aw; if(h>0.29*k){ h=0.29*k; w=h*aw/ah; }
   return (u,v)=>[(u*BW-BW/2)/w+0.5, 0.5-((v*BH-BH)-zc)/h];
 }
@@ -1024,7 +1029,7 @@ function roomSharp(ctx,kind,col,ox,oy,s){
 }
 function prodColour(kind){
   if(kind==='case') return state.garment==='white'?'white':'black';
-  if(state.garment==='colour') return null;
+  if(state.garment==='colour') return kind==='hoodie'?(lum(ART.pal.avg)>0.55?'black':'white'):null;   // the hoodie only exists as a 3D render
   const cols=(PROD.meta&&PROD.meta[kind]&&PROD.meta[kind].colours)||[];
   if(cols.includes(state.garment)) return state.garment;   // colours this product was rendered in
   if(kind==='mug') return 'white';
@@ -1262,6 +1267,7 @@ const DRAW = {
   phone(ctx,W,H){ phoneScene(ctx,W,H,false); },
   galaxy(ctx,W,H){ phoneScene(ctx,W,H,true); },
   shirt(ctx,W,H){ prodScene(ctx,W,H,'shirt',shirtScene); },
+  hoodie(ctx,W,H){ prodScene(ctx,W,H,'hoodie',shirtScene); },
   mug(ctx,W,H){ prodScene(ctx,W,H,'mug',mugScene); },
   tote(ctx,W,H){ prodScene(ctx,W,H,'tote',toteScene); },
   case(ctx,W,H){ prodScene(ctx,W,H,'case',(c,w,h)=>DRAW.clean(c,w,h)); },
@@ -1586,15 +1592,19 @@ function sceneThumbs(force){
   const step=()=>{ if(job!==thumbJob) return; const t=tiles[i++]; if(!t) return;
     const c=t.querySelector('canvas'); if(c){ try{ const keepP=PREVIEW; PREVIEW=true; render(c,t.dataset.val,state.format,200); PREVIEW=keepP; }catch(e){ console.warn('thumb',t.dataset.val,e); } }
     setTimeout(step,16); };
-  setTimeout(step,250);
+  setTimeout(step,500);
 }
+let lastRefresh=0, sharpTimer=0, rafT=0;
 function refresh(){
   try{ const sel=document.querySelector(`#sceneChips .chip[data-val="${CSS.escape(String(state.scene))}"] span`); $('adjustHead').textContent='Adjust'+(sel?': '+sel.textContent.replace(/^📷\s*/,''):''); }catch(e){}
   document.body.classList.toggle('noart',!ART);
   try{ qualityHint(); }catch(e){}
   try{ sceneThumbs(); }catch(e){}
-  cancelAnimationFrame(raf);
-  raf=requestAnimationFrame(()=>{
+  cancelAnimationFrame(raf); clearTimeout(rafT);
+  // let the tapped button show as pressed first (one paint), then draw the preview
+  raf=requestAnimationFrame(()=>{ rafT=setTimeout(refreshNow,0); });
+}
+function refreshNow(){ {
     document.querySelectorAll('.row[data-for]').forEach(r=>{ r.style.display = r.dataset.for.split(',').includes(String(state.scene).startsWith('ff:')?'ff':state.scene)?'':'none'; });
     if(state.screenUI!=='home' && $('uiIconsRow')) $('uiIconsRow').style.display='none';
     if((!state.screenUI||state.screenUI==='none') && $('uiInkRow')) $('uiInkRow').style.display='none';
@@ -1604,18 +1614,23 @@ function refresh(){
     if(!ART) return;
     const pw=document.querySelector('.preview-wrap'), F=FORMATS[state.format], dpr=Math.min(2,devicePixelRatio||1);
     const fit=pw?Math.min(pw.clientWidth/F.w,(pw.clientHeight||pw.clientWidth)/F.h)*Math.max(F.w,F.h)*dpr:0;   // match the screen's real pixels, so a big PC preview isn't blown up
-    PREVIEW=true; render($('preview'),state.scene,state.format,Math.round(Math.min(2200,Math.max(1100,fit)))); PREVIEW=false;
-    render($('c1'),'full',state.format,360);
-    render($('c2'),state.scene==='clean'?'frame':state.scene,state.format,360);
-    $('c3box').style.visibility=state.carDetail===false?'hidden':''; if(state.carDetail!==false) render($('c3'),'detail',state.format,360);
+    // While something is being dragged or tapped quickly, draw a lighter preview and sharpen it once things settle
+    const now=performance.now(), quick=now-lastRefresh<350; lastRefresh=now; clearTimeout(sharpTimer);
+    const full=Math.round(Math.min(2200,Math.max(1100,fit)));
+    PREVIEW=true; render($('preview'),state.scene,state.format,quick?Math.round(full*0.55):full); PREVIEW=false;
+    if(quick) sharpTimer=setTimeout(()=>{ lastRefresh=0; if(ART){ PREVIEW=true; render($('preview'),state.scene,state.format,full); PREVIEW=false; drawFocus(); } },300);
+    if($('c1').closest('section').classList.contains('on')){   // carousel thumbnails only when the Export tab is open
+      render($('c1'),'full',state.format,360);
+      render($('c2'),state.scene==='clean'?'frame':state.scene,state.format,360);
+      $('c3box').style.visibility=state.carDetail===false?'hidden':''; if(state.carDetail!==false) render($('c3'),'detail',state.format,360); }
     $('saveCarousel').textContent=`Save carousel (${carouselJobs().length})`;
     drawFocus();
     { const M=PROD.meta&&PROD.meta[state.scene]; // only offer colours this product comes in
-      document.querySelectorAll('#garmentChips .chip').forEach(c=>{ const v=c.dataset.val; c.hidden=!!M && v!=='auto' && !(v==='colour'&&state.scene!=='case') && !M.colours.includes(v); }); }
+      document.querySelectorAll('#garmentChips .chip').forEach(c=>{ const v=c.dataset.val; c.hidden=!!M && v!=='auto' && !(v==='colour'&&state.scene!=='case'&&state.scene!=='hoodie') && !M.colours.includes(v); }); }
     if($('reelPrev').closest('section').classList.contains('on')) reelPreview();
     if($('feedNext') && $('feedGrid').closest('section').classList.contains('on')) feedNextUpdate(); else if(ART && $('feedGrid').closest('section').classList.contains('on') && !$('feedNext')) feedRender();
     try{ renderLooksPressed(); }catch(e){}
-  });
+  }
 }
 function drawFocus(){
   const c=$('focusCanvas'), sz=fit(ART.w,ART.h,600,400);
@@ -1634,7 +1649,7 @@ function drawFocus(){
 /* ---------- UI ---------- */
 const SCENE_CATS=[['wall','Wall art'],['devices','Devices'],['products','Products'],['mine','My photos']];
 function sceneCat(v){ v=String(v); if(v==='custom'||v.startsWith('ff:')) return 'mine';
-  if(/^(phone|galaxy|tablet|laptop|monitor)$/.test(v)) return 'devices'; if(/^(shirt|mug|tote|case)$/.test(v)) return 'products'; return 'wall'; }
+  if(/^(phone|galaxy|tablet|laptop|monitor)$/.test(v)) return 'devices'; if(/^(shirt|hoodie|mug|tote|case)$/.test(v)) return 'products'; return 'wall'; }
 function applySceneCat(){
   const el=$('sceneChips'), bar=$('sceneCats'); if(!el||!bar) return;
   if(!SCENE_CATS.some(c=>c[0]===state.sceneCat)) state.sceneCat=sceneCat(state.scene);
@@ -1745,7 +1760,7 @@ $('file').onchange=async e=>{
 function makeArt(img,name){ const w=img.naturalWidth||img.width, h=img.naturalHeight||img.height;
   return {img,w,h,mid:shrink(img,w,h,1400),small:shrink(img,w,h,48),tiny:shrink(img,w,h,10),glow:makeGlow(img,w,h),pal:analyse(img),name:(name||'art').replace(/\.[^.]+$/,'')}; }
 function loadImage(file){ return new Promise((res,rej)=>{ const url=URL.createObjectURL(file), img=new Image();
-  img.onload=()=>res(img); img.onerror=rej; img.src=url; }); }
+  img.onload=()=>{ (img.decode?img.decode():Promise.resolve()).catch(()=>{}).then(()=>res(img)); }; img.onerror=rej; img.src=url; }); }   // decode off the main thread, so the first draw doesn't stall
 
 /* ---------- export ---------- */
 let pending=[];
@@ -2296,7 +2311,9 @@ function onArtLoaded(){
   const look=inspect(ART.img); LOOK=look; titleSeed=Math.floor(Math.random()*1e6)+1;
   state.title=''; $('capTitle').value=''; $('title').value='';
   look.detecting=true; applyLook();
-  detectObjects(ART.img).then(det=>{ look.detecting=false; look.det=det; if(LOOK===look) applyLook(); });
+  // the object finder is big (model + WebAssembly): start it once the page has settled, so taps stay smooth
+  const go=()=>detectObjects(ART.img).then(det=>{ look.detecting=false; look.det=det; if(LOOK===look) applyLook(); });
+  (window.requestIdleCallback?requestIdleCallback(go,{timeout:2500}):setTimeout(go,1200));
 }
 
 /* ---------- captions & hashtags (offline, no AI service) ---------- */
